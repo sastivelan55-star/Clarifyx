@@ -28,12 +28,19 @@ export interface DetectionResult {
   description: string;
 }
 
+export interface IncidentPlaybook {
+  title: string;
+  urgency: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  steps: string[];
+}
+
 export interface ScanResult {
   riskScore: number;
   riskLevel: RiskLevel;
   verdict: string;
   explanation: string;
   detections: DetectionResult[];
+  playbook?: IncidentPlaybook;
 }
 
 export interface Scan {

@@ -1,10 +1,9 @@
 import { useState, useMemo } from 'react';
 import { 
   Link2, MessageSquare, Image as ImageIcon, Video, History as HistoryIcon, 
-  Trash2, Filter, Mic, Newspaper, ArrowUpRight, ShieldCheck, AlertTriangle, ShieldAlert
+  Trash2, Filter, Mic, Newspaper
 } from 'lucide-react';
 import { Badge } from './ui/Badge';
-import { Button } from './ui/Button';
 
 const TYPE_ICONS: Record<string, React.ElementType> = {
   URL: Link2,
@@ -21,7 +20,7 @@ export interface HistoryPanelProps {
   onSelectScan?: (scan: any) => void;
 }
 
-export default function HistoryPanel({ history, removeEntry, onSelectScan }: HistoryPanelProps) {
+export default function HistoryPanel({ history, removeEntry, onSelectScan: _onSelectScan }: HistoryPanelProps) {
   const [filter, setFilter] = useState('ALL');
   const [search, setSearch] = useState('');
 

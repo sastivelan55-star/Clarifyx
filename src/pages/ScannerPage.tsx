@@ -1,8 +1,7 @@
 import { useParams } from 'react-router-dom';
 import Scanner, { SCAN_MODES } from '../components/Scanner';
 import { 
-  Link2, MessageSquare, Image as ImageIcon, Video, Mic, Newspaper,
-  ShieldCheck, Info, CheckCircle2, Shield
+  ShieldCheck, Info, Shield
 } from 'lucide-react';
 
 interface ScannerPageProps {

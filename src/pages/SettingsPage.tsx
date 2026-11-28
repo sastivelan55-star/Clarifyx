@@ -1,12 +1,10 @@
 import { useState, useEffect } from 'react';
 import { 
-  Shield, 
   Bell, 
   Database, 
   Trash2, 
   Terminal, 
   Cpu, 
-  CheckCircle2, 
   Sliders
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';

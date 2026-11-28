@@ -4,17 +4,14 @@ import {
   AlertTriangle, 
   ShieldCheck, 
   Layers, 
-  ArrowUpRight, 
   Clock, 
-  ExternalLink,
   ChevronRight,
   TrendingUp,
   Cpu
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import Scanner, { SCAN_MODES } from '../components/Scanner';
+import Scanner from '../components/Scanner';
 import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/Button';
 
 interface DashboardProps {
   history: any[];
@@ -22,7 +19,7 @@ interface DashboardProps {
   onSelectScanner: (modeId: string) => void;
 }
 
-export default function Dashboard({ history, onScanCompleted, onSelectScanner }: DashboardProps) {
+export default function Dashboard({ history, onScanCompleted, onSelectScanner: _onSelectScanner }: DashboardProps) {
   // Aggregate real telemetry metrics from history
   const metrics = useMemo(() => {
     const total = history.length;

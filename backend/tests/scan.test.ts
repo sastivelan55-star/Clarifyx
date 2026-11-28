@@ -59,7 +59,7 @@ describe('Scan API', () => {
     expect(res.body.data.scanType).toBe('IMAGE');
     expect(res.body.data.status).toBe('COMPLETED');
     expect(res.body.data.result).toBeDefined();
-    expect(res.body.data.result.data.mode).toBe('DEMO_MODE');
+    expect(res.body.data.result.data.mode).toBe('FORENSIC_QR');
   });
 
   it('should reject an unsupported file format for image scan', async () => {

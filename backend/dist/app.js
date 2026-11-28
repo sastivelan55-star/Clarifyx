@@ -17,26 +17,44 @@ const security_1 = require("./middleware/security");
 const rateLimit_1 = require("./middleware/rateLimit");
 const database_1 = require("./config/database");
 require("./models");
-// Database sync helper
-let dbSynced = false;
+// Database sync helper (never throws or blocks serverless cold starts)
+let dbInitAttempted = false;
+let dbInitPromise = null;
 const ensureDatabase = async () => {
-    if (!dbSynced) {
+    if (dbInitAttempted)
+        return;
+    if (dbInitPromise)
+        return dbInitPromise;
+    dbInitPromise = (async () => {
+        // On Vercel/Lambda without an explicit DATABASE_URL, run immediately in stateless mode
+        if (database_1.isServerlessRuntime && !database_1.hasConfiguredPostgres) {
+            (0, database_1.setDbAvailable)(false);
+            dbInitAttempted = true;
+            return;
+        }
         try {
+            await database_1.sequelize.authenticate();
             await database_1.sequelize.sync();
-            dbSynced = true;
+            (0, database_1.setDbAvailable)(true);
         }
         catch (err) {
-            logger_1.logger.warn('Initial schema sync notification:', err.message);
+            (0, database_1.setDbAvailable)(false);
+            logger_1.logger.warn('Database unavailable; stateless fallback mode active:', err.message);
         }
-    }
+        finally {
+            dbInitAttempted = true;
+        }
+    })();
+    return dbInitPromise;
 };
 exports.ensureDatabase = ensureDatabase;
 // Kick off sync asynchronously
-(0, exports.ensureDatabase)();
+void (0, exports.ensureDatabase)();
 const app = (0, express_1.default)();
-// Middleware to ensure DB sync before route execution on serverless cold starts
+app.set('trust proxy', 1);
+// Middleware to ensure DB initialization check completes before route execution
 app.use(async (req, res, next) => {
-    if (!dbSynced) {
+    if (!dbInitAttempted) {
         await (0, exports.ensureDatabase)();
     }
     next();

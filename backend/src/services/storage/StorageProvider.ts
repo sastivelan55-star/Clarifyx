@@ -13,6 +13,7 @@ export interface IStorageProvider {
   download(key: string): Promise<Buffer>;
   delete(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
+  getFilePath?(key: string): string;
 }
 
 export class LocalStorageProvider implements IStorageProvider {
@@ -30,6 +31,11 @@ export class LocalStorageProvider implements IStorageProvider {
         logger.warn(`Storage directory initialization notice: ${err.message}`);
       }
     }
+  }
+
+  getFilePath(key: string): string {
+    const safeKey = path.basename(key);
+    return path.join(this.baseDir, safeKey);
   }
 
   async upload(fileBuffer: Buffer, extension: string): Promise<string> {

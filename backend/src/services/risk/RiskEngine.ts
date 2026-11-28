@@ -1,3 +1,7 @@
+import { PlaybookService, IncidentPlaybook } from './PlaybookService';
+
+export type { IncidentPlaybook };
+
 export interface DetectionSignal {
   category: string;
   confidence: number;
@@ -12,6 +16,7 @@ export interface RiskResult {
   confidence: number;
   indicators: DetectionSignal[];
   recommendation: string;
+  playbook?: IncidentPlaybook;
 }
 
 /**
@@ -23,7 +28,12 @@ export class RiskEngine {
   private static readonly THRESHOLD_SUSPICIOUS = 35;
   private static readonly THRESHOLD_DANGEROUS = 70;
 
-  static calculateRisk(baseScore: number, signals: DetectionSignal[], confidence: number): RiskResult {
+  static calculateRisk(
+    baseScore: number,
+    signals: DetectionSignal[],
+    confidence: number,
+    scanType?: string
+  ): RiskResult {
     let finalScore = baseScore;
     
     for (const signal of signals) {
@@ -47,13 +57,16 @@ export class RiskEngine {
       recommendation = 'Proceed with caution and verify the source.';
     }
 
+    const playbook = PlaybookService.generatePlaybook(level, signals, scanType);
+
     return {
       score: finalScore,
       level,
       verdict,
       confidence,
       indicators: signals,
-      recommendation
+      recommendation,
+      playbook,
     };
   }
 }

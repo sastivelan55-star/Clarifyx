@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { jsPDF } from 'jspdf';
 import { 
   ShieldCheck, 
   AlertTriangle, 
@@ -7,24 +8,41 @@ import {
   Info, 
   Copy, 
   Check, 
-  FileCheck2, 
+  ChevronDown,
+  ChevronRight,
+  QrCode,
+  Camera,
+  MapPin,
+  Cpu,
   Download,
-  AlertCircle
+  Globe,
+  ListChecks
 } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
+import { IncidentPlaybook } from '../types';
 
 export interface ResultCardProps {
   result: any;
+  metadata?: any;
+  scanId?: string;
   target?: string;
   scanType?: string;
   onProceed?: () => void;
 }
 
-export default function ResultCard({ result, target, scanType, onProceed }: ResultCardProps) {
+export default function ResultCard({ result, metadata, scanId, target, scanType, onProceed }: ResultCardProps) {
   const [copied, setCopied] = useState(false);
+  const [forensicsOpen, setForensicsOpen] = useState(true);
 
   if (!result) return null;
+
+  const forensicMeta = metadata || result.metadata;
+  const exif = forensicMeta?.exif;
+  const qrPayload = forensicMeta?.qrPayload;
+  const domainIntel = forensicMeta?.domainIntel;
+  const playbook: IncidentPlaybook | undefined = result.playbook;
+  const hasForensicData = Boolean(exif || qrPayload || domainIntel);
 
   const score = typeof result.score === 'number' ? result.score : (result.riskScore || 0);
   const rawVerdict = (result.level || result.verdict || 'UNKNOWN').toUpperCase();
@@ -54,7 +72,13 @@ export default function ResultCard({ result, target, scanType, onProceed }: Resu
 
   // Confidence & Mode indicators
   const confidence = result.confidence !== undefined ? Math.round(result.confidence * 100) : null;
-  const mode = result.mode || (scanType === 'URL' || scanType === 'MESSAGE' ? 'HEURISTIC' : 'DEMO_MODE');
+  const mode =
+    result.mode ||
+    (scanType === 'URL' || scanType === 'MESSAGE'
+      ? 'HEURISTIC'
+      : scanType === 'IMAGE'
+        ? 'FORENSIC_QR'
+        : 'DEMO_MODE');
 
   // Indicators / Signals
   const indicators = result.indicators || result.factors || [];
@@ -63,20 +87,182 @@ export default function ResultCard({ result, target, scanType, onProceed }: Resu
   }
 
   const handleCopyReport = () => {
+    const qrSummary = qrPayload
+      ? `\nDecoded QR (${qrPayload.type}): ${qrPayload.raw}`
+      : '';
+    const domainSummary = domainIntel
+      ? `\nDomain Intel: ${domainIntel.domain}${
+          domainIntel.domainAgeDays !== null ? ` (Age: ${domainIntel.domainAgeDays} days)` : ''
+        }${domainIntel.safeBrowsingMatch ? ' [Safe Browsing Match]' : ''}`
+      : '';
+    const exifSummary = exif
+      ? `\nEXIF Metadata: ${
+          exif.stripped
+            ? 'Stripped / Absent'
+            : [
+                exif.make || exif.model ? `Camera: ${[exif.make, exif.model].filter(Boolean).join(' ')}` : null,
+                exif.software ? `Software: ${exif.software}` : null,
+                exif.hasGps && exif.gps ? `GPS: ${exif.gps.latitude.toFixed(4)}, ${exif.gps.longitude.toFixed(4)}` : null,
+              ]
+                .filter(Boolean)
+                .join(' | ') || 'Present'
+        }`
+      : '';
+    const playbookSummary =
+      playbook && rawVerdict !== 'SAFE' && rawVerdict !== 'LOW'
+        ? `\nIncident Playbook (${playbook.title} - ${playbook.urgency}):\n${playbook.steps.map((s, idx) => ` ${idx + 1}. ${s}`).join('\n')}`
+        : '';
+
     const reportSummary = `ClarifyX 2.0 Security Report
 Target: ${target || 'N/A'}
 Scan Type: ${scanType || 'N/A'}
 Verdict: ${verdictLabel}
 Risk Score: ${score}/100
 Confidence: ${confidence !== null ? confidence + '%' : 'N/A'}
-Mode: ${mode}
+Mode: ${mode}${domainSummary}${qrSummary}${exifSummary}
 Signals:
-${indicators.map((ind: any, i: number) => ` - [${typeof ind === 'object' ? ind.category || 'SIGNAL' : 'SIGNAL'}] ${typeof ind === 'string' ? ind : ind.description}`).join('\n')}
+${indicators.map((ind: any) => ` - [${typeof ind === 'object' ? ind.category || 'SIGNAL' : 'SIGNAL'}] ${typeof ind === 'string' ? ind : ind.description}`).join('\n')}${playbookSummary}
 Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
 
     navigator.clipboard.writeText(reportSummary);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
+  };
+
+  const handleExportPdf = () => {
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 40;
+    const maxWidth = pageWidth - margin * 2;
+    let y = 48;
+
+    const ensureSpace = (heightNeeded: number) => {
+      if (y + heightNeeded > pageHeight - 48) {
+        doc.addPage();
+        y = 48;
+      }
+    };
+
+    const writeSectionTitle = (title: string) => {
+      ensureSpace(28);
+      y += 8;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(15, 23, 42);
+      doc.text(title, margin, y);
+      y += 6;
+      doc.setDrawColor(203, 213, 225);
+      doc.line(margin, y, pageWidth - margin, y);
+      y += 14;
+    };
+
+    const writeWrappedLines = (text: string, fontSize = 10, bold = false, color: [number, number, number] = [51, 65, 85]) => {
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(fontSize);
+      doc.setTextColor(color[0], color[1], color[2]);
+      const lines: string[] = doc.splitTextToSize(text, maxWidth);
+      for (const line of lines) {
+        ensureSpace(fontSize + 5);
+        doc.text(line, margin, y);
+        y += fontSize + 4;
+      }
+    };
+
+    // Report Header
+    doc.setFillColor(7, 11, 20);
+    doc.rect(0, 0, pageWidth, 88, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.setTextColor(40, 215, 255);
+    doc.text('ClarifyX 2.0 — Threat Intelligence Report', margin, 36);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(203, 213, 225);
+    doc.text(`Generated: ${new Date().toISOString()}   |   Scan ID: ${scanId || 'N/A'}   |   Vector: ${scanType || 'N/A'}`, margin, 56);
+    doc.text(`Detection Engine Mode: ${mode}`, margin, 70);
+
+    y = 112;
+
+    // Executive Summary
+    writeSectionTitle('Executive Threat Assessment');
+    writeWrappedLines(`Verdict: ${verdictLabel}    |    Risk Score: ${score}/100    |    Confidence: ${confidence !== null ? `${confidence}%` : 'N/A'}`, 11, true, [15, 23, 42]);
+    writeWrappedLines(`Target: ${target || 'N/A'}`, 10);
+    writeWrappedLines(`Summary: ${result.verdict || result.recommendation || verdictLabel}`, 10);
+
+    // Detection Signals
+    if (indicators.length > 0) {
+      writeSectionTitle('Detection Signals & Heuristic Indicators');
+      indicators.forEach((ind: any) => {
+        const category = typeof ind === 'object' ? ind.category || 'SIGNAL' : 'SIGNAL';
+        const desc = typeof ind === 'string' ? ind : ind.description || JSON.stringify(ind);
+        writeWrappedLines(`[${category}] ${desc}`, 10);
+        y += 2;
+      });
+    }
+
+    // Forensic Metadata / Decoded QR / Domain Intel
+    if (hasForensicData) {
+      writeSectionTitle('Forensic Metadata, Decoded QR & Domain Intel');
+
+      if (domainIntel) {
+        writeWrappedLines(`Domain: ${domainIntel.domain}`, 10, true);
+        if (domainIntel.domainAgeDays !== null && domainIntel.domainAgeDays !== undefined) {
+          writeWrappedLines(`Domain Age: ${domainIntel.domainAgeDays} day(s) (Registered: ${domainIntel.registeredAt || 'N/A'})`, 10);
+        }
+        if (domainIntel.safeBrowsingMatch) {
+          writeWrappedLines('Google Safe Browsing: THREAT MATCH FLAGGED', 10, true, [185, 28, 28]);
+        }
+        y += 4;
+      }
+
+      if (qrPayload) {
+        writeWrappedLines(`Decoded QR Type: ${qrPayload.type}`, 10, true);
+        if (qrPayload.type === 'UPI' && qrPayload.upi) {
+          writeWrappedLines(
+            `UPI Payee VPA (pa): ${qrPayload.upi.pa || 'N/A'} | Name (pn): ${qrPayload.upi.pn || 'N/A'} | Amount: ${qrPayload.upi.am ? `${qrPayload.upi.cu || 'INR'} ${qrPayload.upi.am}` : 'User-entered'} | Note: ${qrPayload.upi.tn || 'None'}`,
+            10
+          );
+        } else {
+          writeWrappedLines(`QR Content: ${qrPayload.url || qrPayload.raw}`, 10);
+          if (qrPayload.urlScanVerdict) {
+            writeWrappedLines(`QR URL Verdict: ${qrPayload.urlScanVerdict} (${qrPayload.urlScanScore}/100)`, 10);
+          }
+        }
+        y += 4;
+      }
+
+      if (exif) {
+        if (exif.stripped) {
+          writeWrappedLines('EXIF / XMP Metadata: Stripped or absent.', 10);
+        } else {
+          const parts = [
+            exif.make || exif.model ? `Camera: ${[exif.make, exif.model].filter(Boolean).join(' ')}` : null,
+            exif.software || exif.creatorTool ? `Software: ${exif.software || exif.creatorTool}` : null,
+            exif.dateTimeOriginal ? `Captured At: ${exif.dateTimeOriginal}` : null,
+            exif.hasGps && exif.gps ? `GPS Coordinates: ${exif.gps.latitude.toFixed(4)}, ${exif.gps.longitude.toFixed(4)} (PRIVACY RISK)` : null,
+          ].filter(Boolean);
+          writeWrappedLines(`EXIF / XMP Metadata: ${parts.join(' | ') || 'Present'}`, 10);
+        }
+      }
+    }
+
+    // Incident Playbook & Recommendations
+    if (playbook && playbook.steps?.length > 0) {
+      writeSectionTitle(`Actionable Incident Playbook (${playbook.title} — ${playbook.urgency})`);
+      playbook.steps.forEach((step, idx) => {
+        writeWrappedLines(`${idx + 1}. ${step}`, 10);
+        y += 2;
+      });
+    }
+
+    if (result.recommendation) {
+      writeSectionTitle('Recommended Security Action');
+      writeWrappedLines(result.recommendation, 10);
+    }
+
+    const safeScanId = (scanId || 'scan').replace(/[^a-zA-Z0-9_-]/g, '_');
+    doc.save(`ClarifyX_Report_${safeScanId}.pdf`);
   };
 
   return (
@@ -140,6 +326,226 @@ Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
         </div>
       )}
 
+      {/* Collapsible Forensic Metadata / Decoded QR Panel */}
+      {hasForensicData && (
+        <div
+          style={{
+            marginTop: '18px',
+            background: '#060910',
+            border: '1px solid var(--panel-border)',
+            borderRadius: '10px',
+            overflow: 'hidden',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setForensicsOpen((prev) => !prev)}
+            style={{
+              width: '100%',
+              background: '#0B111E',
+              border: 'none',
+              borderBottom: forensicsOpen ? '1px solid var(--panel-border)' : 'none',
+              padding: '12px 16px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+              color: '#fff',
+              fontSize: '13px',
+              fontWeight: 700,
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {forensicsOpen ? <ChevronDown size={15} color="var(--cyan-accent)" /> : <ChevronRight size={15} color="var(--cyan-accent)" />}
+              <span>Forensic Metadata / Decoded QR</span>
+            </span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              {domainIntel && (
+                <Badge variant={domainIntel.domainAgeDays !== null && domainIntel.domainAgeDays < 90 ? 'warning' : 'cyan'}>
+                  <Globe size={11} />
+                  <span>
+                    {domainIntel.domainAgeDays !== null ? `AGE: ${domainIntel.domainAgeDays}D` : 'DOMAIN INTEL'}
+                  </span>
+                </Badge>
+              )}
+              {qrPayload && (
+                <Badge variant={qrPayload.type === 'UPI' ? 'warning' : 'cyan'}>
+                  <QrCode size={11} />
+                  <span>QR: {qrPayload.type}</span>
+                </Badge>
+              )}
+              {exif?.hasGps && (
+                <Badge variant="warning">
+                  <MapPin size={11} />
+                  <span>GPS EXPOSED</span>
+                </Badge>
+              )}
+              {exif?.detectedSoftwareType && (
+                <Badge variant="warning">
+                  <Cpu size={11} />
+                  <span>{exif.detectedSoftwareType === 'AI_GENERATOR' ? 'AI TAG' : 'EDITED'}</span>
+                </Badge>
+              )}
+            </span>
+          </button>
+
+          {forensicsOpen && (
+            <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '12px' }}>
+              {/* Domain Age & Threat Intel */}
+              {domainIntel && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--cyan-accent)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '11px' }}>
+                    <Globe size={13} />
+                    <span>Domain Age & Threat Intelligence</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontFamily: 'var(--font-mono)' }}>
+                    <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                      <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>ROOT DOMAIN</span>
+                      <span style={{ color: '#fff', wordBreak: 'break-all' }}>{domainIntel.domain}</span>
+                    </div>
+                    <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                      <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>DOMAIN AGE</span>
+                      <span style={{ color: domainIntel.domainAgeDays !== null && domainIntel.domainAgeDays < 90 ? '#F59E0B' : '#10B981' }}>
+                        {domainIntel.domainAgeDays !== null ? `${domainIntel.domainAgeDays} day(s)` : 'Unavailable'}
+                      </span>
+                    </div>
+                    {domainIntel.registeredAt && (
+                      <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                        <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>REGISTERED AT</span>
+                        <span style={{ color: '#fff' }}>{domainIntel.registeredAt.slice(0, 10)}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Decoded QR Content */}
+              {qrPayload && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--cyan-accent)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '11px' }}>
+                    <QrCode size={13} />
+                    <span>Decoded QR Payload ({qrPayload.type})</span>
+                  </div>
+
+                  {qrPayload.type === 'UPI' && qrPayload.upi ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ padding: '8px 10px', borderRadius: '6px', background: 'var(--risk-suspicious-bg)', border: '1px solid var(--risk-suspicious-border)', color: '#F59E0B', fontSize: '11px' }}>
+                        <strong>Quishing Alert:</strong> Scanning a UPI QR code only sends money — never scan a QR code to receive funds.
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontFamily: 'var(--font-mono)' }}>
+                        <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                          <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>PAYEE VPA (pa)</span>
+                          <span style={{ color: '#fff', wordBreak: 'break-all' }}>{qrPayload.upi.pa || 'N/A'}</span>
+                        </div>
+                        <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                          <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>PAYEE NAME (pn)</span>
+                          <span style={{ color: '#fff' }}>{qrPayload.upi.pn || 'N/A'}</span>
+                        </div>
+                        <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                          <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>AMOUNT (am)</span>
+                          <span style={{ color: qrPayload.upi.am ? '#F59E0B' : '#fff' }}>
+                            {qrPayload.upi.am ? `${qrPayload.upi.cu || 'INR'} ${qrPayload.upi.am}` : 'User-entered'}
+                          </span>
+                        </div>
+                        <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                          <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>NOTE (tn)</span>
+                          <span style={{ color: '#fff' }}>{qrPayload.upi.tn || 'None'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ padding: '10px 12px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)', fontFamily: 'var(--font-mono)', color: '#fff', wordBreak: 'break-all' }}>
+                      <div>{qrPayload.url || qrPayload.raw}</div>
+                      {qrPayload.urlScanVerdict && (
+                        <div style={{ marginTop: '6px', color: 'var(--text-muted)', fontSize: '11px' }}>
+                          URL Engine Verdict: <strong style={{ color: 'var(--cyan-accent)' }}>{qrPayload.urlScanVerdict}</strong> ({qrPayload.urlScanScore}/100)
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* EXIF / XMP Metadata */}
+              {exif && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '11px' }}>
+                    <Camera size={13} color="var(--cyan-accent)" />
+                    <span>EXIF / XMP Forensics</span>
+                  </div>
+
+                  {exif.stripped ? (
+                    <div style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', padding: '8px 10px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                      Metadata stripped or absent (common on messaging platforms and synthetic exports).
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontFamily: 'var(--font-mono)' }}>
+                      {(exif.make || exif.model) && (
+                        <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                          <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>CAMERA DEVICE</span>
+                          <span style={{ color: '#fff' }}>{[exif.make, exif.model].filter(Boolean).join(' ')}</span>
+                        </div>
+                      )}
+                      {(exif.software || exif.creatorTool) && (
+                        <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                          <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>SOFTWARE / TOOL</span>
+                          <span style={{ color: exif.detectedSoftwareType ? '#F59E0B' : '#fff' }}>
+                            {exif.software || exif.creatorTool}
+                          </span>
+                        </div>
+                      )}
+                      {exif.dateTimeOriginal && (
+                        <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                          <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>CAPTURED AT</span>
+                          <span style={{ color: '#fff' }}>{exif.dateTimeOriginal}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {exif.hasGps && exif.gps && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', borderRadius: '6px', background: 'var(--risk-suspicious-bg)', border: '1px solid var(--risk-suspicious-border)', color: '#F59E0B', fontSize: '11px' }}>
+                      <MapPin size={14} style={{ flexShrink: 0 }} />
+                      <span>
+                        <strong>GPS Privacy Alert:</strong> Coordinates embedded ({exif.gps.latitude.toFixed(4)}, {exif.gps.longitude.toFixed(4)}). Strip EXIF data before sharing publicly.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Actionable Incident Playbook (shown for non-SAFE verdicts) */}
+      {playbook && rawVerdict !== 'SAFE' && rawVerdict !== 'LOW' && (
+        <div
+          style={{
+            marginTop: '18px',
+            padding: '16px',
+            borderRadius: '10px',
+            background: '#060910',
+            border: `1px solid ${toneClass === 'tone-high' ? 'var(--risk-high-border)' : 'var(--risk-suspicious-border)'}`,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '10px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fff', fontSize: '13px', fontWeight: 700 }}>
+              <ListChecks size={16} color="var(--cyan-accent)" />
+              <span>{playbook.title}</span>
+            </div>
+            <Badge variant={playbook.urgency === 'CRITICAL' || playbook.urgency === 'HIGH' ? 'danger' : 'warning'}>
+              URGENCY: {playbook.urgency}
+            </Badge>
+          </div>
+          <ol style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '8px', color: 'var(--text-main)', fontSize: '12px', lineHeight: 1.5 }}>
+            {playbook.steps.map((step, idx) => (
+              <li key={idx}>{step}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       {/* SOC Recommended Action */}
       <div className="cx-recommendation-box">
         <Info size={18} style={{ color: 'var(--cyan-accent)', flexShrink: 0, marginTop: '2px' }} />
@@ -160,11 +566,17 @@ Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
       </div>
 
       {/* Action Footer */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--panel-border)' }}>
-        <Button variant="secondary" onClick={handleCopyReport} style={{ fontSize: '12px' }}>
-          {copied ? <Check size={14} color="#10B981" /> : <Copy size={14} />}
-          <span>{copied ? 'Report Copied to Clipboard' : 'Copy SOC Report'}</span>
-        </Button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--panel-border)', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <Button variant="secondary" onClick={handleCopyReport} style={{ fontSize: '12px' }}>
+            {copied ? <Check size={14} color="#10B981" /> : <Copy size={14} />}
+            <span>{copied ? 'Report Copied to Clipboard' : 'Copy SOC Report'}</span>
+          </Button>
+          <Button variant="secondary" onClick={handleExportPdf} style={{ fontSize: '12px' }}>
+            <Download size={14} />
+            <span>Export PDF</span>
+          </Button>
+        </div>
 
         {onProceed && toneClass !== 'tone-high' && (
           <Button variant="ghost" onClick={onProceed} style={{ fontSize: '12px' }}>

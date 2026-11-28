@@ -3,8 +3,11 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { User } from '../models';
+import { isDbAvailable } from '../config/database';
+import { logger } from '../config/logger';
 
 const jwtSecret = process.env.SESSION_SECRET || 'dev_secret_key';
+const GUEST_USER_ID = '00000000-0000-0000-0000-000000000001';
 
 const registerSchema = z.object({
   body: z.object({
@@ -22,6 +25,13 @@ const loginSchema = z.object({
 
 export const register = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!isDbAvailable) {
+      return res.status(503).json({
+        success: false,
+        error: { code: 'DATABASE_UNAVAILABLE', message: 'Account registration requires an active database. Guest SOC scanning remains available.' }
+      });
+    }
+
     const { email, password } = req.body;
 
     const existingUser = await User.findOne({ where: { email } });
@@ -52,6 +62,13 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
 
 export const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!isDbAvailable) {
+      return res.status(503).json({
+        success: false,
+        error: { code: 'DATABASE_UNAVAILABLE', message: 'Account login requires an active database. Guest SOC scanning remains available.' }
+      });
+    }
+
     const { email, password } = req.body;
 
     const user = await User.findOne({ where: { email } });
@@ -93,11 +110,36 @@ export const logout = async (req: Request, res: Response, next: NextFunction) =>
 
 export const getMe = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const user = await User.findByPk(req.user!.id, { attributes: ['id', 'email', 'createdAt'] });
-    if (!user) {
-      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
+    const currentUser = req.user || { id: GUEST_USER_ID, email: 'analyst@clarifyx.soc' };
+
+    if (!isDbAvailable || currentUser.id === GUEST_USER_ID) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          id: currentUser.id,
+          email: currentUser.email,
+          createdAt: new Date().toISOString(),
+        }
+      });
     }
-    res.status(200).json({ success: true, data: user });
+
+    try {
+      const user = await User.findByPk(currentUser.id, { attributes: ['id', 'email', 'createdAt'] });
+      if (!user) {
+        return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
+      }
+      return res.status(200).json({ success: true, data: user });
+    } catch (dbErr: any) {
+      logger.warn('Auth /me DB lookup skipped (stateless fallback active):', dbErr.message);
+      return res.status(200).json({
+        success: true,
+        data: {
+          id: currentUser.id,
+          email: currentUser.email,
+          createdAt: new Date().toISOString(),
+        }
+      });
+    }
   } catch (error) {
     next(error);
   }

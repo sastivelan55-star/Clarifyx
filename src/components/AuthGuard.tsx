@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '../store/useAuthStore';
 import { authApi } from '../services/api/authApi';
-import LoginPage from '../pages/LoginPage';
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, setUser, logout } = useAuthStore();
+  const { setUser, logout } = useAuthStore();
   const [isInitializing, setIsInitializing] = useState(true);
 
   useEffect(() => {

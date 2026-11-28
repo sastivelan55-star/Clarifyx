@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import dotenv from 'dotenv';
 
-dotenv.config();
+if (process.env.NODE_ENV !== 'test') {
+  dotenv.config();
+}
 
 const envSchema = z.object({
   PORT: z.string().default('4000'),
@@ -10,6 +12,8 @@ const envSchema = z.object({
   MONGODB_URI: z.string().optional().default('mongodb://localhost:27017/clarifyx'),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
   SESSION_SECRET: z.string().default('dev_secret_key_clarifyx_soc_2026'),
+  GOOGLE_KEY: z.string().optional(),
+  GOOGLE_SAFE_BROWSING_KEY: z.string().optional(),
 });
 
 const _env = envSchema.safeParse(process.env);

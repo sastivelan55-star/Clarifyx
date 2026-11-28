@@ -1,16 +1,28 @@
 import { Router, Request, Response } from 'express';
-import { sequelize } from '../config/database';
+import {
+  sequelize,
+  isDbAvailable,
+  isServerlessRuntime,
+  hasConfiguredPostgres,
+  setDbAvailable,
+} from '../config/database';
 import { logger } from '../config/logger';
 
 const router = Router();
 
 router.get('/', async (req: Request, res: Response) => {
-  let dbStatus = 'disconnected';
-  try {
-    await sequelize.authenticate();
-    dbStatus = 'connected';
-  } catch (error: any) {
-    logger.warn('Health check DB ping warning:', error.message);
+  let dbStatus = isDbAvailable ? 'connected' : 'stateless_fallback';
+
+  if (!(isServerlessRuntime && !hasConfiguredPostgres)) {
+    try {
+      await sequelize.authenticate();
+      setDbAvailable(true);
+      dbStatus = 'connected';
+    } catch (error: any) {
+      setDbAvailable(false);
+      dbStatus = 'disconnected';
+      logger.warn('Health check DB ping warning:', error.message);
+    }
   }
 
   // Always return 200 for server liveness, detailing individual service states
@@ -24,7 +36,7 @@ router.get('/', async (req: Request, res: Response) => {
       scanners: {
         url: 'HEURISTIC',
         message: 'HEURISTIC',
-        image: 'SANDBOX_PROTOTYPE',
+        image: 'FORENSIC_QR',
         video: 'ASYNC_QUEUE',
         voice: 'AUDIO_SANDBOX',
         fake_news: 'HEURISTIC',

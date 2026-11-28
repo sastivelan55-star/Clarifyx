@@ -9,29 +9,53 @@ import authRoutes from './routes/auth.routes';
 import { logger } from './config/logger';
 import { securityHeaders } from './middleware/security';
 import { generalLimiter } from './middleware/rateLimit';
-import { sequelize } from './config/database';
+import {
+  sequelize,
+  isServerlessRuntime,
+  hasConfiguredPostgres,
+  setDbAvailable,
+} from './config/database';
 import './models';
 
-// Database sync helper
-let dbSynced = false;
+// Database sync helper (never throws or blocks serverless cold starts)
+let dbInitAttempted = false;
+let dbInitPromise: Promise<void> | null = null;
+
 export const ensureDatabase = async () => {
-  if (!dbSynced) {
-    try {
-      await sequelize.sync();
-      dbSynced = true;
-    } catch (err: any) {
-      logger.warn('Initial schema sync notification:', err.message);
+  if (dbInitAttempted) return;
+  if (dbInitPromise) return dbInitPromise;
+
+  dbInitPromise = (async () => {
+    // On Vercel/Lambda without an explicit DATABASE_URL, run immediately in stateless mode
+    if (isServerlessRuntime && !hasConfiguredPostgres) {
+      setDbAvailable(false);
+      dbInitAttempted = true;
+      return;
     }
-  }
+
+    try {
+      await sequelize.authenticate();
+      await sequelize.sync();
+      setDbAvailable(true);
+    } catch (err: any) {
+      setDbAvailable(false);
+      logger.warn('Database unavailable; stateless fallback mode active:', err.message);
+    } finally {
+      dbInitAttempted = true;
+    }
+  })();
+
+  return dbInitPromise;
 };
 // Kick off sync asynchronously
-ensureDatabase();
+void ensureDatabase();
 
 const app = express();
+app.set('trust proxy', 1);
 
-// Middleware to ensure DB sync before route execution on serverless cold starts
+// Middleware to ensure DB initialization check completes before route execution
 app.use(async (req, res, next) => {
-  if (!dbSynced) {
+  if (!dbInitAttempted) {
     await ensureDatabase();
   }
   next();

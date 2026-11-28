@@ -1,7 +1,7 @@
 import { useState, useRef, DragEvent, ChangeEvent, useEffect } from 'react';
 import {
   Link2, MessageSquare, Image as ImageIcon, Video, Mic, Newspaper,
-  Upload, Search, AlertTriangle, CheckCircle2, X, RefreshCw, Radio, StopCircle, Play, Pause
+  Upload, Search, AlertTriangle, CheckCircle2, X, RefreshCw, Radio, StopCircle
 } from 'lucide-react';
 import { scanApi } from '../services/api/scanApi';
 import ResultCard from './ResultCard';
@@ -16,7 +16,7 @@ export interface ScannerProps {
 export const SCAN_MODES = [
   { id: 'URL', label: 'Link Scanner', icon: Link2, desc: 'Heuristic analysis of URLs for phishing, homograph attacks, and credential harvesting', placeholder: 'https://secure-login-example.com/verify' },
   { id: 'MESSAGE', label: 'Message Scanner', icon: MessageSquare, desc: 'NLP & heuristic evaluation of SMS, emails, and chat messages for social engineering', placeholder: 'Paste suspicious message or email content here…' },
-  { id: 'IMAGE', label: 'Image Scanner', icon: ImageIcon, desc: 'Visual artifact and metadata inspection for synthetic media and image tampering', placeholder: undefined },
+  { id: 'IMAGE', label: 'Image Scanner', icon: ImageIcon, desc: 'EXIF/XMP forensic inspection, GPS privacy leak detection, and QR/UPI quishing analysis', placeholder: undefined },
   { id: 'VIDEO', label: 'Video Scanner', icon: Video, desc: 'Temporal coherence and frame integrity scan for synthetic deepfake manipulation', placeholder: undefined },
   { id: 'VOICE', label: 'Voice Scanner', icon: Mic, desc: 'Acoustic frequency analysis and synthetic voice cloning artifact detection', placeholder: undefined },
   { id: 'FAKE_NEWS', label: 'Fake News Checker', icon: Newspaper, desc: 'Claim and disinformation heuristic evaluation against verified reporting models', placeholder: 'Paste the headline or excerpt to evaluate…' },
@@ -257,7 +257,11 @@ export default function Scanner({ initialMode = 'URL', onScanCompleted, hideHead
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             <span className="cx-badge cx-badge-cyan" style={{ fontSize: '10px' }}>
-              {mode === 'URL' || mode === 'MESSAGE' ? 'REALTIME HEURISTIC' : 'DEMO DETECTION SERVICE'}
+              {mode === 'URL' || mode === 'MESSAGE'
+                ? 'REALTIME HEURISTIC'
+                : mode === 'IMAGE'
+                  ? 'FORENSIC & QR ENGINE'
+                  : 'DEMO DETECTION SERVICE'}
             </span>
           </div>
         </div>
@@ -444,6 +448,8 @@ export default function Scanner({ initialMode = 'URL', onScanCompleted, hideHead
       {scan?.status === 'COMPLETED' && (scan.Result || scan.result) && (
         <ResultCard
           result={(scan.Result || scan.result).data}
+          metadata={(scan.Result || scan.result).metadata}
+          scanId={scan.id}
           target={input || file?.name}
           scanType={mode}
         />

@@ -46,7 +46,7 @@ export class MessageScanner {
 
   async scan(text: string): Promise<RiskResult & { mode: string }> {
     const { signals, baseScore, confidence, mode } = await this.provider.analyze(text);
-    const risk = RiskEngine.calculateRisk(baseScore, signals, confidence);
+    const risk = RiskEngine.calculateRisk(baseScore, signals, confidence, 'MESSAGE');
     return { ...risk, mode };
   }
 }

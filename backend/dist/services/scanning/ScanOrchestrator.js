@@ -31,7 +31,7 @@ class ScanOrchestrator {
                 default:
                     throw new Error('UNSUPPORTED_SYNC_SCAN_TYPE');
             }
-            await this.saveResult(scan, scanResult, { target });
+            await this.saveResult(scan, scanResult, { target, ...(scanResult.metadata || {}) });
         }
         catch (error) {
             scan.status = 'FAILED';
@@ -74,7 +74,7 @@ class ScanOrchestrator {
                 default:
                     throw new Error('UNSUPPORTED_MEDIA_SCAN_TYPE');
             }
-            await this.saveResult(scan, scanResult, { fileKey });
+            await this.saveResult(scan, scanResult, { fileKey, ...(scanResult.metadata || {}) });
         }
         catch (error) {
             scan.status = 'FAILED';
@@ -97,7 +97,9 @@ class ScanOrchestrator {
                 confidence: riskResult.confidence,
                 indicators: riskResult.indicators,
                 recommendation: riskResult.recommendation,
-                mode: riskResult.mode
+                mode: riskResult.mode,
+                ...(riskResult.playbook ? { playbook: riskResult.playbook } : {}),
+                ...(riskResult.metadata ? { metadata: riskResult.metadata } : {})
             },
             metadata
         });

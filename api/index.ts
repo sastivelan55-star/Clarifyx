@@ -1,3 +1,9 @@
+import pg from 'pg';
+import 'pg-hstore';
+
+// Prevent tree-shaking of 'pg' in Vercel Serverless bundles
+void pg.Pool;
+
 export default async function handler(req: any, res: any) {
   try {
     const appModule = await import('../backend/dist/app.js');

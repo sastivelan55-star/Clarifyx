@@ -3,11 +3,8 @@ import {
   ShieldAlert, 
   AlertTriangle, 
   ShieldCheck, 
-  BarChart3, 
   Activity, 
   PieChart, 
-  FileCheck2,
-  Lock,
   Layers
 } from 'lucide-react';
 

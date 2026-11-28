@@ -1,44 +1,60 @@
 import { Sequelize } from 'sequelize';
 import path from 'path';
+// Static import guarantees Vercel's Node File Trace (nft) bundler includes 'pg'
+import pg from 'pg';
 import { env } from './env';
 import { logger } from './logger';
 
-import os from 'os';
+export const isServerlessRuntime = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+
+const rawDatabaseUrl = process.env.DATABASE_URL;
+export const hasConfiguredPostgres = Boolean(
+  rawDatabaseUrl &&
+    (rawDatabaseUrl.startsWith('postgres://') || rawDatabaseUrl.startsWith('postgresql://'))
+);
+
+export let isDbAvailable = false;
+
+export const setDbAvailable = (available: boolean) => {
+  isDbAvailable = available;
+};
 
 export const createSequelizeInstance = () => {
-  // If explicitly configured for postgres
-  if (process.env.USE_POSTGRES === 'true' && env.DATABASE_URL && env.DATABASE_URL.startsWith('postgres')) {
-    try {
-      logger.info('Connecting to PostgreSQL database...');
-      return new Sequelize(env.DATABASE_URL, {
-        logging: false,
-        dialect: 'postgres',
-        pool: {
-          max: 5,
-          min: 0,
-          acquire: 3000,
-          idle: 10000,
-        },
-      });
-    } catch (e: any) {
-      logger.warn('Postgres connection failed, falling back to local storage');
-    }
-  }
-
-  // Check for serverless runtime (Vercel / AWS Lambda) where native sqlite3 binary is unavailable
-  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-  if (isServerless) {
-    // In serverless without active PostgreSQL, initialize pure-JS postgres dialect with placeholder.
-    // 'pg' is 100% pure JS and prevents native sqlite3 binding errors.
-    logger.info('Using serverless pure-JS database dialect');
-    return new Sequelize(env.DATABASE_URL || 'postgres://localhost:5432/clarifyx_dev', {
-      dialect: 'postgres',
+  // Use PostgreSQL when explicitly enabled or when a real Postgres DATABASE_URL is configured on serverless
+  if (
+    (process.env.USE_POSTGRES === 'true' && env.DATABASE_URL.startsWith('postgres')) ||
+    (isServerlessRuntime && hasConfiguredPostgres)
+  ) {
+    const connectionUrl = hasConfiguredPostgres ? rawDatabaseUrl! : env.DATABASE_URL;
+    logger.info('Initializing PostgreSQL Sequelize instance...');
+    return new Sequelize(connectionUrl, {
       logging: false,
-      pool: { max: 1, min: 0, idle: 1000 },
+      dialect: 'postgres',
+      dialectModule: pg,
+      pool: {
+        max: isServerlessRuntime ? 2 : 5,
+        min: 0,
+        acquire: 3000,
+        idle: 10000,
+      },
     });
   }
 
-  // SQLite storage for standard local node environments
+  // On serverless without DATABASE_URL, bind pure-JS pg dialect so Model.init succeeds without native sqlite3,
+  // while keeping isDbAvailable = false so requests execute via stateless/in-memory fallback without connecting.
+  if (isServerlessRuntime) {
+    logger.info('Serverless runtime without DATABASE_URL detected; stateless fallback mode active.');
+    return new Sequelize('postgres://localhost:5432/clarifyx_dev', {
+      dialect: 'postgres',
+      dialectModule: pg,
+      logging: false,
+      pool: { max: 1, min: 0, acquire: 1000, idle: 1000 },
+    });
+  }
+
+  // SQLite storage for standard local Node.js environments and tests
   const storagePath = path.join(process.cwd(), 'clarifyx_dev.sqlite');
   logger.info(`Using SQLite storage at: ${storagePath}`);
   return new Sequelize({

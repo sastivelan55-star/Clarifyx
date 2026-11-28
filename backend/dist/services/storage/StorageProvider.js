@@ -25,6 +25,10 @@ class LocalStorageProvider {
             }
         }
     }
+    getFilePath(key) {
+        const safeKey = path_1.default.basename(key);
+        return path_1.default.join(this.baseDir, safeKey);
+    }
     async upload(fileBuffer, extension) {
         const key = `${(0, uuid_1.v4)()}${extension}`;
         const filePath = path_1.default.join(this.baseDir, key);

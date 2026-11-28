@@ -15,9 +15,11 @@ const startServer = async () => {
             await database_1.sequelize.authenticate();
             logger_1.logger.info('Connected to the database');
             await database_1.sequelize.sync({ alter: true });
+            (0, database_1.setDbAvailable)(true);
             logger_1.logger.info('Database models synced');
         }
         catch (dbErr) {
+            (0, database_1.setDbAvailable)(false);
             logger_1.logger.warn(`Primary database connection warning: ${dbErr.message}. Operational fallback active.`);
         }
         // Connect to MongoDB if configured

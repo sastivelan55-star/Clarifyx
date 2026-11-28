@@ -40,6 +40,7 @@ const models_1 = require("../models");
 const ScanOrchestrator_1 = require("../services/scanning/ScanOrchestrator");
 const fileSecurity_1 = require("../utils/fileSecurity");
 const logger_1 = require("../config/logger");
+const database_1 = require("../config/database");
 const SyncScanTypeEnum = zod_1.z.enum(['URL', 'MESSAGE', 'FAKE_NEWS']);
 exports.createSyncScanSchema = zod_1.z.object({
     body: zod_1.z.object({
@@ -47,34 +48,77 @@ exports.createSyncScanSchema = zod_1.z.object({
         input: zod_1.z.string().min(1, "Input is required"),
     })
 });
+// Bounded in-memory scan store for stateless / serverless fallback mode
+const MAX_MEMORY_SCANS = 100;
+const inMemoryScans = [];
+const saveInMemoryScan = (record) => {
+    inMemoryScans.unshift(record);
+    if (inMemoryScans.length > MAX_MEMORY_SCANS) {
+        inMemoryScans.length = MAX_MEMORY_SCANS;
+    }
+};
+const buildStatelessScanOutput = (userId, scanType, scanResult, metaFields) => {
+    const resultData = {
+        score: scanResult.score,
+        level: scanResult.level,
+        verdict: scanResult.verdict,
+        confidence: scanResult.confidence,
+        indicators: scanResult.indicators,
+        recommendation: scanResult.recommendation,
+        mode: scanResult.mode,
+        ...(scanResult.playbook ? { playbook: scanResult.playbook } : {}),
+        ...(scanResult.metadata ? { metadata: scanResult.metadata } : {}),
+    };
+    const resultMetadata = {
+        ...metaFields,
+        ...(scanResult.metadata || {}),
+    };
+    return {
+        id: (0, uuid_1.v4)(),
+        userId,
+        scanType,
+        status: 'COMPLETED',
+        riskScore: scanResult.score,
+        verdict: scanResult.level,
+        createdAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+        Result: {
+            data: resultData,
+            metadata: resultMetadata,
+        },
+        result: {
+            data: resultData,
+            metadata: resultMetadata,
+        },
+    };
+};
 const createSyncScan = async (req, res, next) => {
     try {
         const { scanType, input } = req.body;
         const userId = req.user?.id || '00000000-0000-0000-0000-000000000001';
-        let scan = null;
-        try {
-            scan = await models_1.Scan.create({
-                userId,
-                scanType,
-                status: 'PENDING',
-            });
-        }
-        catch (dbErr) {
-            logger_1.logger.warn('Scan database record creation skipped (offline/in-memory mode):', dbErr.message);
-        }
-        if (scan) {
-            await ScanOrchestrator_1.scanOrchestrator.executeSyncScan(scan.id, scanType, input);
-            const updatedScan = await models_1.Scan.findByPk(scan.id, { include: [models_1.Result] });
-            const jsonOutput = updatedScan ? updatedScan.toJSON() : scan.toJSON();
-            if (jsonOutput.Result && !jsonOutput.result) {
-                jsonOutput.result = jsonOutput.Result;
+        if (database_1.isDbAvailable) {
+            try {
+                const scan = await models_1.Scan.create({
+                    userId,
+                    scanType,
+                    status: 'PENDING',
+                });
+                await ScanOrchestrator_1.scanOrchestrator.executeSyncScan(scan.id, scanType, input);
+                const updatedScan = await models_1.Scan.findByPk(scan.id, { include: [models_1.Result] });
+                const jsonOutput = updatedScan ? updatedScan.toJSON() : scan.toJSON();
+                if (jsonOutput.Result && !jsonOutput.result) {
+                    jsonOutput.result = jsonOutput.Result;
+                }
+                return res.status(201).json({
+                    success: true,
+                    data: jsonOutput
+                });
             }
-            return res.status(201).json({
-                success: true,
-                data: jsonOutput
-            });
+            catch (dbErr) {
+                logger_1.logger.warn('Sync scan database persistence skipped (stateless fallback active):', dbErr.message);
+            }
         }
-        // Direct synchronous scan execution fallback when database is disconnected on serverless
+        // Direct synchronous scan execution fallback when database is unavailable
         let scanResult;
         if (scanType === 'URL') {
             const { urlScanner } = await Promise.resolve().then(() => __importStar(require('../services/scanning/UrlScanner')));
@@ -88,37 +132,8 @@ const createSyncScan = async (req, res, next) => {
             const { fakeNewsScanner } = await Promise.resolve().then(() => __importStar(require('../services/scanning/MediaScanners')));
             scanResult = await fakeNewsScanner.scan(input);
         }
-        const fallbackOutput = {
-            id: (0, uuid_1.v4)(),
-            userId,
-            scanType,
-            status: 'COMPLETED',
-            riskScore: scanResult.score,
-            verdict: scanResult.level,
-            completedAt: new Date(),
-            Result: {
-                data: {
-                    score: scanResult.score,
-                    level: scanResult.level,
-                    verdict: scanResult.verdict,
-                    confidence: scanResult.confidence,
-                    indicators: scanResult.indicators,
-                    recommendation: scanResult.recommendation,
-                    mode: scanResult.mode
-                }
-            },
-            result: {
-                data: {
-                    score: scanResult.score,
-                    level: scanResult.level,
-                    verdict: scanResult.verdict,
-                    confidence: scanResult.confidence,
-                    indicators: scanResult.indicators,
-                    recommendation: scanResult.recommendation,
-                    mode: scanResult.mode
-                }
-            }
-        };
+        const fallbackOutput = buildStatelessScanOutput(userId, scanType, scanResult, { target: input });
+        saveInMemoryScan(fallbackOutput);
         return res.status(201).json({
             success: true,
             data: fallbackOutput
@@ -176,31 +191,30 @@ const createMediaScan = async (req, res, next) => {
             }
         }
         const userId = req.user?.id || '00000000-0000-0000-0000-000000000001';
-        let scan = null;
-        try {
-            scan = await models_1.Scan.create({
-                userId,
-                scanType,
-                status: 'PENDING',
-            });
-        }
-        catch (dbErr) {
-            logger_1.logger.warn('Scan DB record creation skipped (offline/in-memory mode):', dbErr.message);
-        }
-        if (scan) {
-            // Execute scan directly to ensure completion before serverless function terminates
-            await ScanOrchestrator_1.scanOrchestrator.executeMediaScan(scan.id, scanType, req.file.filename);
-            const updatedScan = await models_1.Scan.findByPk(scan.id, { include: [models_1.Result] });
-            const jsonOutput = updatedScan ? updatedScan.toJSON() : scan.toJSON();
-            if (jsonOutput.Result && !jsonOutput.result) {
-                jsonOutput.result = jsonOutput.Result;
+        if (database_1.isDbAvailable) {
+            try {
+                const scan = await models_1.Scan.create({
+                    userId,
+                    scanType,
+                    status: 'PENDING',
+                });
+                // Execute scan directly to ensure completion before serverless function terminates
+                await ScanOrchestrator_1.scanOrchestrator.executeMediaScan(scan.id, scanType, req.file.filename);
+                const updatedScan = await models_1.Scan.findByPk(scan.id, { include: [models_1.Result] });
+                const jsonOutput = updatedScan ? updatedScan.toJSON() : scan.toJSON();
+                if (jsonOutput.Result && !jsonOutput.result) {
+                    jsonOutput.result = jsonOutput.Result;
+                }
+                return res.status(201).json({
+                    success: true,
+                    data: jsonOutput
+                });
             }
-            return res.status(201).json({
-                success: true,
-                data: jsonOutput
-            });
+            catch (dbErr) {
+                logger_1.logger.warn('Media scan database persistence skipped (stateless fallback active):', dbErr.message);
+            }
         }
-        // Direct analysis fallback when database storage is offline on serverless
+        // Direct analysis fallback when database storage is unavailable
         const { imageScanner, videoScanner, voiceScanner } = await Promise.resolve().then(() => __importStar(require('../services/scanning/MediaScanners')));
         let scanResult;
         if (scanType === 'IMAGE')
@@ -209,37 +223,10 @@ const createMediaScan = async (req, res, next) => {
             scanResult = await videoScanner.scan(req.file.filename);
         else
             scanResult = await voiceScanner.scan(req.file.filename);
-        const fallbackScanOutput = {
-            id: (0, uuid_1.v4)(),
-            userId,
-            scanType,
-            status: 'COMPLETED',
-            riskScore: scanResult.score,
-            verdict: scanResult.level,
-            completedAt: new Date(),
-            Result: {
-                data: {
-                    score: scanResult.score,
-                    level: scanResult.level,
-                    verdict: scanResult.verdict,
-                    confidence: scanResult.confidence,
-                    indicators: scanResult.indicators,
-                    recommendation: scanResult.recommendation,
-                    mode: scanResult.mode
-                }
-            },
-            result: {
-                data: {
-                    score: scanResult.score,
-                    level: scanResult.level,
-                    verdict: scanResult.verdict,
-                    confidence: scanResult.confidence,
-                    indicators: scanResult.indicators,
-                    recommendation: scanResult.recommendation,
-                    mode: scanResult.mode
-                }
-            }
-        };
+        const fallbackScanOutput = buildStatelessScanOutput(userId, scanType, scanResult, {
+            fileKey: req.file.originalname || req.file.filename,
+        });
+        saveInMemoryScan(fallbackScanOutput);
         return res.status(201).json({
             success: true,
             data: fallbackScanOutput
@@ -252,14 +239,23 @@ const createMediaScan = async (req, res, next) => {
 exports.createMediaScan = createMediaScan;
 const getScans = async (req, res, next) => {
     try {
-        const userId = req.user.id;
-        const scans = await models_1.Scan.findAll({
-            where: { userId },
-            order: [['createdAt', 'DESC']],
-            limit: 50,
-            include: [models_1.Result]
-        });
-        res.status(200).json({ success: true, data: scans });
+        const userId = req.user?.id || '00000000-0000-0000-0000-000000000001';
+        if (database_1.isDbAvailable) {
+            try {
+                const scans = await models_1.Scan.findAll({
+                    where: { userId },
+                    order: [['createdAt', 'DESC']],
+                    limit: 50,
+                    include: [models_1.Result]
+                });
+                return res.status(200).json({ success: true, data: scans });
+            }
+            catch (dbErr) {
+                logger_1.logger.warn('Scan history query skipped (stateless fallback active):', dbErr.message);
+            }
+        }
+        const userScans = inMemoryScans.filter((s) => s.userId === userId);
+        return res.status(200).json({ success: true, data: userScans });
     }
     catch (error) {
         next(error);
@@ -269,15 +265,27 @@ exports.getScans = getScans;
 const getScanById = async (req, res, next) => {
     try {
         const id = req.params.id;
-        const userId = req.user.id;
-        const scan = await models_1.Scan.findOne({
-            where: { id, userId },
-            include: [models_1.Result]
-        });
-        if (!scan) {
+        const userId = req.user?.id || '00000000-0000-0000-0000-000000000001';
+        if (database_1.isDbAvailable) {
+            try {
+                const scan = await models_1.Scan.findOne({
+                    where: { id, userId },
+                    include: [models_1.Result]
+                });
+                if (!scan) {
+                    return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Scan not found' } });
+                }
+                return res.status(200).json({ success: true, data: scan });
+            }
+            catch (dbErr) {
+                logger_1.logger.warn('Scan lookup skipped (stateless fallback active):', dbErr.message);
+            }
+        }
+        const memScan = inMemoryScans.find((s) => s.id === id && s.userId === userId);
+        if (!memScan) {
             return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Scan not found' } });
         }
-        res.status(200).json({ success: true, data: scan });
+        return res.status(200).json({ success: true, data: memScan });
     }
     catch (error) {
         next(error);
@@ -287,13 +295,26 @@ exports.getScanById = getScanById;
 const deleteScan = async (req, res, next) => {
     try {
         const id = req.params.id;
-        const userId = req.user.id;
-        const scan = await models_1.Scan.findOne({ where: { id, userId } });
-        if (!scan) {
+        const userId = req.user?.id || '00000000-0000-0000-0000-000000000001';
+        if (database_1.isDbAvailable) {
+            try {
+                const scan = await models_1.Scan.findOne({ where: { id, userId } });
+                if (!scan) {
+                    return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Scan not found' } });
+                }
+                await scan.destroy();
+                return res.status(200).json({ success: true, data: { id } });
+            }
+            catch (dbErr) {
+                logger_1.logger.warn('Scan delete skipped (stateless fallback active):', dbErr.message);
+            }
+        }
+        const idx = inMemoryScans.findIndex((s) => s.id === id && s.userId === userId);
+        if (idx === -1) {
             return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Scan not found' } });
         }
-        await scan.destroy();
-        res.status(200).json({ success: true, data: { id } });
+        inMemoryScans.splice(idx, 1);
+        return res.status(200).json({ success: true, data: { id } });
     }
     catch (error) {
         next(error);

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.RiskEngine = void 0;
+const PlaybookService_1 = require("./PlaybookService");
 /**
  * RiskEngine
  * Centralized logic for scoring and verdicts based on gathered signals.
@@ -9,7 +10,7 @@ class RiskEngine {
     // Configurable thresholds
     static THRESHOLD_SUSPICIOUS = 35;
     static THRESHOLD_DANGEROUS = 70;
-    static calculateRisk(baseScore, signals, confidence) {
+    static calculateRisk(baseScore, signals, confidence, scanType) {
         let finalScore = baseScore;
         for (const signal of signals) {
             finalScore += signal.scoreImpact;
@@ -29,13 +30,15 @@ class RiskEngine {
             verdict = 'Suspicious elements found.';
             recommendation = 'Proceed with caution and verify the source.';
         }
+        const playbook = PlaybookService_1.PlaybookService.generatePlaybook(level, signals, scanType);
         return {
             score: finalScore,
             level,
             verdict,
             confidence,
             indicators: signals,
-            recommendation
+            recommendation,
+            playbook,
         };
     }
 }

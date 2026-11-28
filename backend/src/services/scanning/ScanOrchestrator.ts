@@ -18,7 +18,7 @@ export class ScanOrchestrator {
       scan.status = 'PROCESSING';
       await scan.save();
 
-      let scanResult: RiskResult & { mode: string };
+      let scanResult: RiskResult & { mode: string; metadata?: Record<string, any> };
 
       switch (type) {
         case 'URL':
@@ -34,7 +34,7 @@ export class ScanOrchestrator {
           throw new Error('UNSUPPORTED_SYNC_SCAN_TYPE');
       }
 
-      await this.saveResult(scan, scanResult, { target });
+      await this.saveResult(scan, scanResult, { target, ...(scanResult.metadata || {}) });
     } catch (error: any) {
       scan.status = 'FAILED';
       await scan.save();
@@ -66,7 +66,7 @@ export class ScanOrchestrator {
       scan.status = 'PROCESSING';
       await scan.save();
 
-      let scanResult: RiskResult & { mode: string };
+      let scanResult: RiskResult & { mode: string; metadata?: Record<string, any> };
 
       switch (type) {
         case 'IMAGE':
@@ -82,7 +82,7 @@ export class ScanOrchestrator {
           throw new Error('UNSUPPORTED_MEDIA_SCAN_TYPE');
       }
 
-      await this.saveResult(scan, scanResult, { fileKey });
+      await this.saveResult(scan, scanResult, { fileKey, ...(scanResult.metadata || {}) });
     } catch (error: any) {
       scan.status = 'FAILED';
       await scan.save();
@@ -90,7 +90,11 @@ export class ScanOrchestrator {
     }
   }
 
-  private async saveResult(scan: Scan, riskResult: RiskResult & { mode: string }, metadata: object) {
+  private async saveResult(
+    scan: Scan,
+    riskResult: RiskResult & { mode: string; metadata?: Record<string, any> },
+    metadata: object
+  ) {
     scan.status = 'COMPLETED';
     scan.riskScore = riskResult.score;
     scan.verdict = riskResult.level;
@@ -106,7 +110,9 @@ export class ScanOrchestrator {
         confidence: riskResult.confidence,
         indicators: riskResult.indicators,
         recommendation: riskResult.recommendation,
-        mode: riskResult.mode
+        mode: riskResult.mode,
+        ...(riskResult.playbook ? { playbook: riskResult.playbook } : {}),
+        ...(riskResult.metadata ? { metadata: riskResult.metadata } : {})
       },
       metadata
     });

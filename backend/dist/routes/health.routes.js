@@ -5,13 +5,18 @@ const database_1 = require("../config/database");
 const logger_1 = require("../config/logger");
 const router = (0, express_1.Router)();
 router.get('/', async (req, res) => {
-    let dbStatus = 'disconnected';
-    try {
-        await database_1.sequelize.authenticate();
-        dbStatus = 'connected';
-    }
-    catch (error) {
-        logger_1.logger.warn('Health check DB ping warning:', error.message);
+    let dbStatus = database_1.isDbAvailable ? 'connected' : 'stateless_fallback';
+    if (!(database_1.isServerlessRuntime && !database_1.hasConfiguredPostgres)) {
+        try {
+            await database_1.sequelize.authenticate();
+            (0, database_1.setDbAvailable)(true);
+            dbStatus = 'connected';
+        }
+        catch (error) {
+            (0, database_1.setDbAvailable)(false);
+            dbStatus = 'disconnected';
+            logger_1.logger.warn('Health check DB ping warning:', error.message);
+        }
     }
     // Always return 200 for server liveness, detailing individual service states
     res.status(200).json({
@@ -24,7 +29,7 @@ router.get('/', async (req, res) => {
             scanners: {
                 url: 'HEURISTIC',
                 message: 'HEURISTIC',
-                image: 'SANDBOX_PROTOTYPE',
+                image: 'FORENSIC_QR',
                 video: 'ASYNC_QUEUE',
                 voice: 'AUDIO_SANDBOX',
                 fake_news: 'HEURISTIC',

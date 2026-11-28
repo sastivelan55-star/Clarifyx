@@ -3,7 +3,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { authApi } from '../services/api/authApi';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
-import { ShieldCheck, Lock, Terminal } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 
 export default function LoginPage() {
   const [isLogin, setIsLogin] = useState(true);

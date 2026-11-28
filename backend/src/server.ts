@@ -1,7 +1,7 @@
 import app from './app';
 import { env } from './config/env';
 import { logger } from './config/logger';
-import { sequelize } from './config/database';
+import { sequelize, setDbAvailable } from './config/database';
 import { connectMongoDB } from './config/mongodb';
 import './models';
 
@@ -11,8 +11,10 @@ const startServer = async () => {
       await sequelize.authenticate();
       logger.info('Connected to the database');
       await sequelize.sync({ alter: true });
+      setDbAvailable(true);
       logger.info('Database models synced');
     } catch (dbErr: any) {
+      setDbAvailable(false);
       logger.warn(`Primary database connection warning: ${dbErr.message}. Operational fallback active.`);
     }
 
