@@ -37,9 +37,10 @@ router.get('/', async (req: Request, res: Response) => {
         url: 'HEURISTIC',
         message: 'HEURISTIC',
         image: 'FORENSIC_QR',
-        video: 'ASYNC_QUEUE',
-        voice: 'AUDIO_SANDBOX',
-        fake_news: 'HEURISTIC',
+        video: 'FORENSIC_VIDEO',
+        voice: 'FORENSIC_AUDIO',
+        fake_news: 'LIVE_WEB_FACT_CHECK',
+        fakeNews: 'LIVE_WEB_FACT_CHECK',
       }
     }
   });

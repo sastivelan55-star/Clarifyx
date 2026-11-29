@@ -35,7 +35,17 @@ class PlaybookService {
         const hasFinancialOrUpi = Array.from(categories).some((c) => FINANCIAL_UPI_CATEGORIES.has(c));
         const hasPhishingOrLink = Array.from(categories).some((c) => PHISHING_LINK_CATEGORIES.has(c));
         const hasGpsPrivacy = categories.has('PRIVACY_EXIF_GPS');
-        const hasMediaTampering = categories.has('AI_SYNTHETIC_SOFTWARE') || categories.has('EDITING_SOFTWARE');
+        const hasMediaTampering = categories.has('AI_SYNTHETIC_SOFTWARE') ||
+            categories.has('EDITING_SOFTWARE') ||
+            categories.has('AI_SYNTHETIC_METADATA') ||
+            categories.has('AI_DEEPFAKE_INFERENCE') ||
+            categories.has('MEDIA_REENCODED') ||
+            categories.has('MIME_SPOOFING_DETECTED');
+        const hasMisinformation = categories.has('FACTUAL_CONTRADICTION') ||
+            categories.has('FACT_CHECK_DEBUNKED') ||
+            categories.has('MISLEADING_CONTEXT') ||
+            categories.has('UNVERIFIED_CLAIM') ||
+            scanType === 'FAKE_NEWS';
         if (level === 'SAFE') {
             if (hasGpsPrivacy) {
                 return {
@@ -84,9 +94,22 @@ class PlaybookService {
         }
         if (hasMediaTampering) {
             if (!hasFinancialOrUpi && !hasPhishingOrLink) {
-                title = 'Manipulated / Synthetic Media Verification Playbook';
+                title = categories.has('MIME_SPOOFING_DETECTED')
+                    ? 'Spoofed / Malicious Media File Playbook'
+                    : 'Synthetic / Manipulated Media Verification Playbook';
             }
-            steps.push('Metadata indicates AI generation or photo editing; verify this image against an original trusted source before trusting or redistributing it.');
+            if (categories.has('MIME_SPOOFING_DETECTED')) {
+                steps.push('Do NOT open this file in external media players — its binary header mismatches the claimed extension/MIME type, indicating potential file spoofing.');
+            }
+            steps.push('Container or metadata signatures indicate synthetic AI generation or re-encoding; verify the audio/video with the supposed speaker or primary source via an independent channel before acting.');
+        }
+        if (hasMisinformation) {
+            if (!hasFinancialOrUpi && !hasPhishingOrLink && !hasMediaTampering) {
+                title = isDangerous
+                    ? 'Disinformation Containment Playbook'
+                    : 'Unverified Claim Fact-Check Playbook';
+            }
+            steps.push('Do NOT forward, reshare, or amplify this claim on social media or messaging groups without primary verification.', 'Cross-check the retrieved Wikipedia, Wikidata, news, or official fact-check citations provided in the report.', 'If this false claim is paired with impersonation, extortion, or financial bait, report it at https://cybercrime.gov.in.');
         }
         if (hasGpsPrivacy) {
             steps.push('Strip embedded EXIF/GPS coordinates from this image before sharing it publicly to protect physical location privacy.');

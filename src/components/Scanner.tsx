@@ -17,9 +17,9 @@ export const SCAN_MODES = [
   { id: 'URL', label: 'Link Scanner', icon: Link2, desc: 'Heuristic analysis of URLs for phishing, homograph attacks, and credential harvesting', placeholder: 'https://secure-login-example.com/verify' },
   { id: 'MESSAGE', label: 'Message Scanner', icon: MessageSquare, desc: 'NLP & heuristic evaluation of SMS, emails, and chat messages for social engineering', placeholder: 'Paste suspicious message or email content here…' },
   { id: 'IMAGE', label: 'Image Scanner', icon: ImageIcon, desc: 'EXIF/XMP forensic inspection, GPS privacy leak detection, and QR/UPI quishing analysis', placeholder: undefined },
-  { id: 'VIDEO', label: 'Video Scanner', icon: Video, desc: 'Temporal coherence and frame integrity scan for synthetic deepfake manipulation', placeholder: undefined },
-  { id: 'VOICE', label: 'Voice Scanner', icon: Mic, desc: 'Acoustic frequency analysis and synthetic voice cloning artifact detection', placeholder: undefined },
-  { id: 'FAKE_NEWS', label: 'Fake News Checker', icon: Newspaper, desc: 'Claim and disinformation heuristic evaluation against verified reporting models', placeholder: 'Paste the headline or excerpt to evaluate…' },
+  { id: 'VIDEO', label: 'Video Scanner', icon: Video, desc: 'Container magic-byte verification, AI encoder tag forensics, and optional deepfake inference', placeholder: undefined },
+  { id: 'VOICE', label: 'Voice Scanner', icon: Mic, desc: 'Audio container forensics, synthetic voice encoder detection, and optional deepfake inference', placeholder: undefined },
+  { id: 'FAKE_NEWS', label: 'Fake News Checker', icon: Newspaper, desc: 'Multi-source live web claim verification via Wikipedia, Wikidata, GDELT, and Fact-Check APIs', placeholder: 'Paste the headline or claim to verify…' },
 ];
 
 export default function Scanner({ initialMode = 'URL', onScanCompleted, hideHeader = false }: ScannerProps) {
@@ -261,7 +261,13 @@ export default function Scanner({ initialMode = 'URL', onScanCompleted, hideHead
                 ? 'REALTIME HEURISTIC'
                 : mode === 'IMAGE'
                   ? 'FORENSIC & QR ENGINE'
-                  : 'DEMO DETECTION SERVICE'}
+                  : mode === 'VIDEO'
+                    ? 'FORENSIC MEDIA ENGINE'
+                    : mode === 'VOICE'
+                      ? 'FORENSIC AUDIO ENGINE'
+                      : mode === 'FAKE_NEWS'
+                        ? 'LIVE WEB FACT-CHECK ENGINE'
+                        : 'FORENSIC ENGINE'}
             </span>
           </div>
         </div>

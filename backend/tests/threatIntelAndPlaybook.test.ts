@@ -1,12 +1,14 @@
 import { urlScanner } from '../src/services/scanning/UrlScanner';
 import { PlaybookService } from '../src/services/risk/PlaybookService';
 import { RiskEngine } from '../src/services/risk/RiskEngine';
+import { apiCache } from '../src/services/cache/CacheService';
 
 describe('Batch 2: Live URL Threat Intel & Incident Playbooks', () => {
   const originalFetch = global.fetch;
   const originalSafeBrowsingKey = process.env.GOOGLE_SAFE_BROWSING_KEY;
 
   afterEach(() => {
+    apiCache.clear();
     global.fetch = originalFetch;
     if (originalSafeBrowsingKey === undefined) {
       delete process.env.GOOGLE_SAFE_BROWSING_KEY;

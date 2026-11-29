@@ -1,6 +1,9 @@
 import { RiskEngine, RiskResult, DetectionSignal } from '../risk/RiskEngine';
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
+import { apiCache } from '../cache/CacheService';
+
+const RDAP_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export interface DomainIntelSummary {
   domain: string;
@@ -87,6 +90,12 @@ export class UrlScanner {
   async checkRdapDomainAge(
     domain: string
   ): Promise<{ signals: DetectionSignal[]; domainIntel: DomainIntelSummary } | null> {
+    const cacheKey = `rdap:${domain.toLowerCase()}`;
+    const cached = apiCache.get<{ signals: DetectionSignal[]; domainIntel: DomainIntelSummary }>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     try {
       const response = await fetch(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
         method: 'GET',
@@ -141,7 +150,7 @@ export class UrlScanner {
         });
       }
 
-      return {
+      const rdapPayload = {
         signals,
         domainIntel: {
           domain,
@@ -149,6 +158,8 @@ export class UrlScanner {
           registeredAt: registeredIso,
         },
       };
+      apiCache.set(cacheKey, rdapPayload, RDAP_CACHE_TTL_MS);
+      return rdapPayload;
     } catch (err: any) {
       logger.warn(`RDAP domain age check skipped for ${domain}: ${err?.message || 'Timeout/Network error'}`);
       return null;

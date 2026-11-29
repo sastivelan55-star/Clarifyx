@@ -1,6 +1,7 @@
 import { urlScanner } from './UrlScanner';
 import { messageScanner } from './MessageScanner';
-import { fakeNewsScanner, imageScanner, videoScanner, voiceScanner } from './MediaScanners';
+import { fakeNewsScanner } from './FakeNewsScanner';
+import { imageScanner, videoScanner, voiceScanner } from './MediaScanners';
 import { Scan, Result } from '../../models';
 import { RiskResult } from '../risk/RiskEngine';
 import { jobQueue } from '../jobs/JobQueue';
@@ -58,7 +59,12 @@ export class ScanOrchestrator {
   /**
    * Internal worker handler for async media scans
    */
-  async executeMediaScan(scanId: string, type: string, fileKey: string): Promise<void> {
+  async executeMediaScan(
+    scanId: string,
+    type: string,
+    fileKey: string,
+    declaredMime?: string
+  ): Promise<void> {
     const scan = await Scan.findByPk(scanId);
     if (!scan) return;
 
@@ -73,10 +79,10 @@ export class ScanOrchestrator {
           scanResult = await imageScanner.scan(fileKey);
           break;
         case 'VIDEO':
-          scanResult = await videoScanner.scan(fileKey);
+          scanResult = await videoScanner.scan(fileKey, declaredMime);
           break;
         case 'VOICE':
-          scanResult = await voiceScanner.scan(fileKey);
+          scanResult = await voiceScanner.scan(fileKey, declaredMime);
           break;
         default:
           throw new Error('UNSUPPORTED_MEDIA_SCAN_TYPE');

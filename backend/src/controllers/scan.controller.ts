@@ -108,7 +108,7 @@ export const createSyncScan = async (req: Request, res: Response, next: NextFunc
       const { messageScanner } = await import('../services/scanning/MessageScanner');
       scanResult = await messageScanner.scan(input);
     } else {
-      const { fakeNewsScanner } = await import('../services/scanning/MediaScanners');
+      const { fakeNewsScanner } = await import('../services/scanning/FakeNewsScanner');
       scanResult = await fakeNewsScanner.scan(input);
     }
 
@@ -179,7 +179,7 @@ export const createMediaScan = async (req: Request, res: Response, next: NextFun
         });
 
         // Execute scan directly to ensure completion before serverless function terminates
-        await scanOrchestrator.executeMediaScan(scan.id, scanType, req.file.filename);
+        await scanOrchestrator.executeMediaScan(scan.id, scanType, req.file.filename, req.file.mimetype);
 
         const updatedScan = await Scan.findByPk(scan.id, { include: [Result] });
         const jsonOutput: any = updatedScan ? updatedScan.toJSON() : scan.toJSON();
@@ -200,8 +200,8 @@ export const createMediaScan = async (req: Request, res: Response, next: NextFun
     const { imageScanner, videoScanner, voiceScanner } = await import('../services/scanning/MediaScanners');
     let scanResult: any;
     if (scanType === 'IMAGE') scanResult = await imageScanner.scan(req.file.filename);
-    else if (scanType === 'VIDEO') scanResult = await videoScanner.scan(req.file.filename);
-    else scanResult = await voiceScanner.scan(req.file.filename);
+    else if (scanType === 'VIDEO') scanResult = await videoScanner.scan(req.file.filename, req.file.mimetype);
+    else scanResult = await voiceScanner.scan(req.file.filename, req.file.mimetype);
 
     const fallbackScanOutput = buildStatelessScanOutput(userId, scanType, scanResult, {
       fileKey: req.file.originalname || req.file.filename,

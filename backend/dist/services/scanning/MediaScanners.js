@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.voiceScanner = exports.videoScanner = exports.imageScanner = exports.fakeNewsScanner = exports.VoiceScanner = exports.VideoScanner = exports.ImageScanner = exports.FakeNewsScanner = void 0;
+exports.voiceScanner = exports.videoScanner = exports.imageScanner = exports.VoiceScanner = exports.VideoScanner = exports.ImageScanner = exports.fakeNewsScanner = exports.FakeNewsScanner = void 0;
 const fs_1 = __importDefault(require("fs"));
 const exifr_1 = __importDefault(require("exifr"));
 const jimp_1 = require("jimp");
@@ -11,6 +11,7 @@ const jsqr_1 = __importDefault(require("jsqr"));
 const RiskEngine_1 = require("../risk/RiskEngine");
 const StorageProvider_1 = require("../storage/StorageProvider");
 const UrlScanner_1 = require("./UrlScanner");
+const MediaForensics_1 = require("./MediaForensics");
 const logger_1 = require("../../config/logger");
 const PNG_IHDR_ONLY_KEYS = new Set([
     'ImageWidth',
@@ -50,26 +51,9 @@ const EDITING_SOFTWARE_PATTERNS = [
     /remini/i,
 ];
 const UPI_SCAM_KEYWORDS = /prize|winner|won|reward|lottery|refund|cashback|claim|receive|kyc|urgent|verify|suspended|blocked|fee|tax|customs|army|olx|helpdesk/i;
-class FakeNewsScanner {
-    mode = 'NOT_IMPLEMENTED'; // Replaced "HEURISTIC" with honest reality
-    async scan(text) {
-        const signals = [
-            {
-                category: 'LIMITATION',
-                confidence: 1.0,
-                description: 'Fake News detection requires an external verification API or fact-checking database which is not configured.',
-                scoreImpact: 0
-            }
-        ];
-        const risk = RiskEngine_1.RiskEngine.calculateRisk(0, signals, 0.0);
-        // Force verdict
-        risk.verdict = 'UNABLE_TO_VERIFY';
-        risk.level = 'UNKNOWN';
-        risk.recommendation = 'Please consult a trusted fact-checking source manually.';
-        return { ...risk, mode: this.mode };
-    }
-}
-exports.FakeNewsScanner = FakeNewsScanner;
+const FakeNewsScanner_1 = require("./FakeNewsScanner");
+Object.defineProperty(exports, "FakeNewsScanner", { enumerable: true, get: function () { return FakeNewsScanner_1.FakeNewsScanner; } });
+Object.defineProperty(exports, "fakeNewsScanner", { enumerable: true, get: function () { return FakeNewsScanner_1.fakeNewsScanner; } });
 class ImageScanner {
     mode = 'FORENSIC_QR';
     async scan(fileKeyOrPath) {
@@ -397,42 +381,87 @@ class ImageScanner {
 }
 exports.ImageScanner = ImageScanner;
 class VideoScanner {
-    mode = 'DEMO_MODE';
-    async scan(fileKey) {
-        const signals = [
-            {
-                category: 'LIMITATION',
-                confidence: 1.0,
-                description: 'Deepfake video detection requires a dedicated ML pipeline which is not configured.',
-                scoreImpact: 0
+    mode = 'FORENSIC_VIDEO';
+    async scan(fileKeyOrPath, declaredMime) {
+        const isStoredKey = await StorageProvider_1.storageProvider.exists(fileKeyOrPath);
+        if (!isStoredKey && !fs_1.default.existsSync(fileKeyOrPath)) {
+            throw new Error('File not found in storage');
+        }
+        try {
+            const buffer = isStoredKey
+                ? await StorageProvider_1.storageProvider.download(fileKeyOrPath)
+                : await fs_1.default.promises.readFile(fileKeyOrPath);
+            return await this.analyzeBuffer(buffer, { declaredMime, fileName: fileKeyOrPath });
+        }
+        finally {
+            if (isStoredKey) {
+                try {
+                    await StorageProvider_1.storageProvider.delete(fileKeyOrPath);
+                }
+                catch (cleanupErr) {
+                    logger_1.logger.warn(`Failed to clean up temp video ${fileKeyOrPath}: ${cleanupErr.message}`);
+                }
             }
-        ];
-        const risk = RiskEngine_1.RiskEngine.calculateRisk(0, signals, 0.0);
-        risk.verdict = 'DEMO_RESULT_ONLY';
-        risk.level = 'UNKNOWN';
-        return { ...risk, mode: this.mode };
+        }
+    }
+    async analyzeBuffer(buffer, options) {
+        const { signals, forensics } = await MediaForensics_1.MediaForensics.analyzeMediaBuffer(buffer, 'VIDEO', options);
+        const risk = RiskEngine_1.RiskEngine.calculateRisk(0, signals, 0.86, 'VIDEO');
+        if (risk.level === 'SAFE' && forensics.reencoderTagsDetected.length > 0) {
+            risk.recommendation =
+                'File matches its declared container, though re-encoding signatures were detected. Verify source origin if chain-of-custody matters.';
+        }
+        return {
+            ...risk,
+            mode: this.mode,
+            metadata: {
+                mediaForensics: forensics,
+            },
+        };
     }
 }
 exports.VideoScanner = VideoScanner;
 class VoiceScanner {
-    mode = 'DEMO_MODE';
-    async scan(fileKey) {
-        const signals = [
-            {
-                category: 'LIMITATION',
-                confidence: 1.0,
-                description: 'AI Voice Cloning detection requires a dedicated ML model which is not configured.',
-                scoreImpact: 0
+    mode = 'FORENSIC_AUDIO';
+    async scan(fileKeyOrPath, declaredMime) {
+        const isStoredKey = await StorageProvider_1.storageProvider.exists(fileKeyOrPath);
+        if (!isStoredKey && !fs_1.default.existsSync(fileKeyOrPath)) {
+            throw new Error('File not found in storage');
+        }
+        try {
+            const buffer = isStoredKey
+                ? await StorageProvider_1.storageProvider.download(fileKeyOrPath)
+                : await fs_1.default.promises.readFile(fileKeyOrPath);
+            return await this.analyzeBuffer(buffer, { declaredMime, fileName: fileKeyOrPath });
+        }
+        finally {
+            if (isStoredKey) {
+                try {
+                    await StorageProvider_1.storageProvider.delete(fileKeyOrPath);
+                }
+                catch (cleanupErr) {
+                    logger_1.logger.warn(`Failed to clean up temp audio ${fileKeyOrPath}: ${cleanupErr.message}`);
+                }
             }
-        ];
-        const risk = RiskEngine_1.RiskEngine.calculateRisk(0, signals, 0.0);
-        risk.verdict = 'DEMO_RESULT_ONLY';
-        risk.level = 'UNKNOWN';
-        return { ...risk, mode: this.mode };
+        }
+    }
+    async analyzeBuffer(buffer, options) {
+        const { signals, forensics } = await MediaForensics_1.MediaForensics.analyzeMediaBuffer(buffer, 'VOICE', options);
+        const risk = RiskEngine_1.RiskEngine.calculateRisk(0, signals, 0.86, 'VOICE');
+        if (risk.level === 'SAFE' && forensics.reencoderTagsDetected.length > 0) {
+            risk.recommendation =
+                'Audio container is valid, though post-processing/re-encoding tags were detected. Confirm speaker identity out-of-band for sensitive requests.';
+        }
+        return {
+            ...risk,
+            mode: this.mode,
+            metadata: {
+                mediaForensics: forensics,
+            },
+        };
     }
 }
 exports.VoiceScanner = VoiceScanner;
-exports.fakeNewsScanner = new FakeNewsScanner();
 exports.imageScanner = new ImageScanner();
 exports.videoScanner = new VideoScanner();
 exports.voiceScanner = new VoiceScanner();

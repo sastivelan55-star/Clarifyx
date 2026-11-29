@@ -35,11 +35,12 @@ exports.HeuristicMessageProvider = HeuristicMessageProvider;
 const GeminiAIProvider_1 = require("./GeminiAIProvider");
 class MessageScanner {
     provider;
-    constructor(provider = new GeminiAIProvider_1.GeminiAIProvider()) {
+    constructor(provider) {
         this.provider = provider;
     }
     async scan(text) {
-        const { signals, baseScore, confidence, mode } = await this.provider.analyze(text);
+        const activeProvider = this.provider || new GeminiAIProvider_1.GeminiAIProvider();
+        const { signals, baseScore, confidence, mode } = await activeProvider.analyze(text);
         const risk = RiskEngine_1.RiskEngine.calculateRisk(baseScore, signals, confidence, 'MESSAGE');
         return { ...risk, mode };
     }

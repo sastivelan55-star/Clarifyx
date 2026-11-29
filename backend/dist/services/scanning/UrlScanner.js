@@ -4,6 +4,8 @@ exports.urlScanner = exports.UrlScanner = void 0;
 const RiskEngine_1 = require("../risk/RiskEngine");
 const env_1 = require("../../config/env");
 const logger_1 = require("../../config/logger");
+const CacheService_1 = require("../cache/CacheService");
+const RDAP_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const MULTI_PART_TLDS = new Set([
     'co.uk',
     'org.uk',
@@ -64,6 +66,11 @@ class UrlScanner {
      * Fails gracefully on timeouts or errors without blocking the scan.
      */
     async checkRdapDomainAge(domain) {
+        const cacheKey = `rdap:${domain.toLowerCase()}`;
+        const cached = CacheService_1.apiCache.get(cacheKey);
+        if (cached) {
+            return cached;
+        }
         try {
             const response = await fetch(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
                 method: 'GET',
@@ -109,7 +116,7 @@ class UrlScanner {
                     scoreImpact: 15,
                 });
             }
-            return {
+            const rdapPayload = {
                 signals,
                 domainIntel: {
                     domain,
@@ -117,6 +124,8 @@ class UrlScanner {
                     registeredAt: registeredIso,
                 },
             };
+            CacheService_1.apiCache.set(cacheKey, rdapPayload, RDAP_CACHE_TTL_MS);
+            return rdapPayload;
         }
         catch (err) {
             logger_1.logger.warn(`RDAP domain age check skipped for ${domain}: ${err?.message || 'Timeout/Network error'}`);

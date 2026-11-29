@@ -9,6 +9,7 @@ import authRoutes from './routes/auth.routes';
 import { logger } from './config/logger';
 import { securityHeaders } from './middleware/security';
 import { generalLimiter } from './middleware/rateLimit';
+import { requestIdMiddleware } from './middleware/requestId';
 import {
   sequelize,
   isServerlessRuntime,
@@ -52,6 +53,7 @@ void ensureDatabase();
 
 const app = express();
 app.set('trust proxy', 1);
+app.use(requestIdMiddleware);
 
 // Middleware to ensure DB initialization check completes before route execution
 app.use(async (req, res, next) => {
@@ -85,11 +87,7 @@ app.use(cors({
   credentials: true
 }));
 
-// Request logging middleware
-app.use((req, res, next) => {
-  logger.info(`Incoming Request: ${req.method} ${req.url}`);
-  next();
-});
+// Request tracing handled by requestIdMiddleware above
 
 // Routes (support /api/v1, /api, /v1, and clean paths for various Vercel rewrite patterns)
 app.use('/api/v1/health', healthRoutes);

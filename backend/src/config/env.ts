@@ -14,6 +14,8 @@ const envSchema = z.object({
   SESSION_SECRET: z.string().default('dev_secret_key_clarifyx_soc_2026'),
   GOOGLE_KEY: z.string().optional(),
   GOOGLE_SAFE_BROWSING_KEY: z.string().optional(),
+  GOOGLE_FACT_CHECK_KEY: z.string().optional(),
+  HUGGINGFACE_API_KEY: z.string().optional(),
 });
 
 const _env = envSchema.safeParse(process.env);

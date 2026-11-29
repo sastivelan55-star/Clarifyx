@@ -42,10 +42,11 @@ export class HeuristicMessageProvider implements MessageDetectionProvider {
 import { GeminiAIProvider } from './GeminiAIProvider';
 
 export class MessageScanner {
-  constructor(private provider: MessageDetectionProvider = new GeminiAIProvider()) {}
+  constructor(private provider?: MessageDetectionProvider) {}
 
   async scan(text: string): Promise<RiskResult & { mode: string }> {
-    const { signals, baseScore, confidence, mode } = await this.provider.analyze(text);
+    const activeProvider = this.provider || new GeminiAIProvider();
+    const { signals, baseScore, confidence, mode } = await activeProvider.analyze(text);
     const risk = RiskEngine.calculateRisk(baseScore, signals, confidence, 'MESSAGE');
     return { ...risk, mode };
   }

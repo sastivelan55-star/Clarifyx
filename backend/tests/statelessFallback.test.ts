@@ -3,12 +3,22 @@ import app, { ensureDatabase } from '../src/app';
 import { sequelize, setDbAvailable } from '../src/config/database';
 
 describe('Stateless Serverless Fallback Mode (DB Offline)', () => {
+  const originalFetch = global.fetch;
+
   beforeAll(async () => {
     await ensureDatabase();
   });
 
   beforeEach(() => {
     setDbAvailable(false);
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ query: { search: [] }, search: [], articles: [], events: [] }),
+    } as any);
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
   });
 
   afterAll(async () => {
@@ -42,7 +52,7 @@ describe('Stateless Serverless Fallback Mode (DB Offline)', () => {
       .send({ scanType: 'FAKE_NEWS', input: 'Breaking unverified claim' });
     expect(newsRes.status).toBe(201);
     expect(newsRes.body.data.status).toBe('COMPLETED');
-    expect(newsRes.body.data.result.data.mode).toBe('NOT_IMPLEMENTED');
+    expect(newsRes.body.data.result.data.mode).toContain('LIVE_WEB_FACT_CHECK');
   });
 
   it('executes all 3 media scan types (IMAGE, VIDEO, VOICE) cleanly without DB', async () => {
@@ -55,21 +65,23 @@ describe('Stateless Serverless Fallback Mode (DB Offline)', () => {
     expect(imgRes.body.data.status).toBe('COMPLETED');
     expect(imgRes.body.data.result.data.mode).toBe('FORENSIC_QR');
 
+    const validMp4Header = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
     const vidRes = await request(app)
       .post('/api/v1/scans/media')
       .field('scanType', 'VIDEO')
-      .attach('file', Buffer.from('mp4-stub'), { filename: 'clip.mp4', contentType: 'video/mp4' });
+      .attach('file', validMp4Header, { filename: 'clip.mp4', contentType: 'video/mp4' });
     expect(vidRes.status).toBe(201);
     expect(vidRes.body.data.status).toBe('COMPLETED');
-    expect(vidRes.body.data.result.data.mode).toBe('DEMO_MODE');
+    expect(vidRes.body.data.result.data.mode).toBe('FORENSIC_VIDEO');
 
+    const validWebmHeader = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x00, 0x00, 0x00]);
     const voiceRes = await request(app)
       .post('/api/v1/scans/media')
       .field('scanType', 'VOICE')
-      .attach('file', Buffer.from('audio-stub'), { filename: 'voice.webm', contentType: 'audio/webm' });
+      .attach('file', validWebmHeader, { filename: 'voice.webm', contentType: 'audio/webm' });
     expect(voiceRes.status).toBe(201);
     expect(voiceRes.body.data.status).toBe('COMPLETED');
-    expect(voiceRes.body.data.result.data.mode).toBe('DEMO_MODE');
+    expect(voiceRes.body.data.result.data.mode).toBe('FORENSIC_AUDIO');
   });
 
   it('returns 200 array on GET /api/v1/scans instead of 500 when DB is offline', async () => {

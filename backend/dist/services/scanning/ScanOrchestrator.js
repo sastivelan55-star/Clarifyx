@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.scanOrchestrator = exports.ScanOrchestrator = void 0;
 const UrlScanner_1 = require("./UrlScanner");
 const MessageScanner_1 = require("./MessageScanner");
+const FakeNewsScanner_1 = require("./FakeNewsScanner");
 const MediaScanners_1 = require("./MediaScanners");
 const models_1 = require("../../models");
 const JobQueue_1 = require("../jobs/JobQueue");
@@ -26,7 +27,7 @@ class ScanOrchestrator {
                     scanResult = await MessageScanner_1.messageScanner.scan(target);
                     break;
                 case 'FAKE_NEWS':
-                    scanResult = await MediaScanners_1.fakeNewsScanner.scan(target);
+                    scanResult = await FakeNewsScanner_1.fakeNewsScanner.scan(target);
                     break;
                 default:
                     throw new Error('UNSUPPORTED_SYNC_SCAN_TYPE');
@@ -53,7 +54,7 @@ class ScanOrchestrator {
     /**
      * Internal worker handler for async media scans
      */
-    async executeMediaScan(scanId, type, fileKey) {
+    async executeMediaScan(scanId, type, fileKey, declaredMime) {
         const scan = await models_1.Scan.findByPk(scanId);
         if (!scan)
             return;
@@ -66,10 +67,10 @@ class ScanOrchestrator {
                     scanResult = await MediaScanners_1.imageScanner.scan(fileKey);
                     break;
                 case 'VIDEO':
-                    scanResult = await MediaScanners_1.videoScanner.scan(fileKey);
+                    scanResult = await MediaScanners_1.videoScanner.scan(fileKey, declaredMime);
                     break;
                 case 'VOICE':
-                    scanResult = await MediaScanners_1.voiceScanner.scan(fileKey);
+                    scanResult = await MediaScanners_1.voiceScanner.scan(fileKey, declaredMime);
                     break;
                 default:
                     throw new Error('UNSUPPORTED_MEDIA_SCAN_TYPE');

@@ -51,28 +51,51 @@ You MUST reply with valid JSON only in this exact schema:
                 responseMimeType: 'application/json'
             }
         });
+        const result = await this.generateJsonWithCascade(prompt);
+        if (result) {
+            const parsed = result.data;
+            return {
+                signals: parsed.indicators || [],
+                baseScore: typeof parsed.score === 'number' ? parsed.score : 5,
+                confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.95,
+                mode: `${this.mode} (${result.model})`
+            };
+        }
+        console.warn('[GeminiAIProvider] All Gemini models exhausted. Falling back to Heuristic provider.');
+        return this.heuristicFallback.analyze(text);
+    }
+    /**
+     * Reusable Gemini model cascade returning parsed JSON output or null if unavailable/failed.
+     */
+    async generateJsonWithCascade(prompt) {
+        const activeKey = this.apiKey || process.env.GOOGLE_KEY || '';
+        if (!activeKey) {
+            return null;
+        }
+        const payload = JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+                responseMimeType: 'application/json'
+            }
+        });
         for (const model of this.fallbackModels) {
             try {
-                const aiResponse = await this.queryGemini(model, data);
+                const aiResponse = await this.queryGemini(model, payload, activeKey);
                 const parsed = JSON.parse(aiResponse);
-                return {
-                    signals: parsed.indicators || [],
-                    baseScore: typeof parsed.score === 'number' ? parsed.score : 5,
-                    confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.95,
-                    mode: `${this.mode} (${model})`
-                };
+                return { data: parsed, model };
             }
             catch (err) {
                 console.warn(`[GeminiAIProvider] Model ${model} failed: ${err.message}. Trying next fallback...`);
             }
         }
-        console.warn('[GeminiAIProvider] All Gemini models exhausted. Falling back to Heuristic provider.');
-        return this.heuristicFallback.analyze(text);
+        return null;
     }
-    queryGemini(model, data) {
+    queryGemini(model, data, keyOverride) {
+        const activeKey = keyOverride || this.apiKey;
         return new Promise((resolve, reject) => {
-            const req = https_1.default.request(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.apiKey}`, {
+            const req = https_1.default.request(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${activeKey}`, {
                 method: 'POST',
+                timeout: 6000,
                 headers: {
                     'Content-Type': 'application/json',
                     'Content-Length': Buffer.byteLength(data)
@@ -94,6 +117,9 @@ You MUST reply with valid JSON only in this exact schema:
                         reject(new Error(`Failed to parse response: ${body}`));
                     }
                 });
+            });
+            req.on('timeout', () => {
+                req.destroy(new Error('Gemini API request timed out'));
             });
             req.on('error', reject);
             req.write(data);

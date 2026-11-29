@@ -5,6 +5,7 @@ import jsQR from 'jsqr';
 import { RiskEngine, RiskResult, DetectionSignal } from '../risk/RiskEngine';
 import { storageProvider } from '../storage/StorageProvider';
 import { urlScanner, DomainIntelSummary } from './UrlScanner';
+import { MediaForensics, MediaForensicsSummary } from './MediaForensics';
 import { logger } from '../../config/logger';
 
 export interface ExifForensicSummary {
@@ -92,28 +93,8 @@ const EDITING_SOFTWARE_PATTERNS = [
 const UPI_SCAM_KEYWORDS =
   /prize|winner|won|reward|lottery|refund|cashback|claim|receive|kyc|urgent|verify|suspended|blocked|fee|tax|customs|army|olx|helpdesk/i;
 
-export class FakeNewsScanner {
-  public readonly mode = 'NOT_IMPLEMENTED'; // Replaced "HEURISTIC" with honest reality
-
-  async scan(text: string): Promise<RiskResult & { mode: string }> {
-    const signals: DetectionSignal[] = [
-      {
-        category: 'LIMITATION',
-        confidence: 1.0,
-        description: 'Fake News detection requires an external verification API or fact-checking database which is not configured.',
-        scoreImpact: 0
-      }
-    ];
-
-    const risk = RiskEngine.calculateRisk(0, signals, 0.0);
-    // Force verdict
-    risk.verdict = 'UNABLE_TO_VERIFY';
-    risk.level = 'UNKNOWN';
-    risk.recommendation = 'Please consult a trusted fact-checking source manually.';
-
-    return { ...risk, mode: this.mode };
-  }
-}
+import { FakeNewsScanner, fakeNewsScanner } from './FakeNewsScanner';
+export { FakeNewsScanner, fakeNewsScanner };
 
 export class ImageScanner {
   public readonly mode = 'FORENSIC_QR';
@@ -467,47 +448,109 @@ export class ImageScanner {
   }
 }
 
+export type MediaContainerScanResult = RiskResult & {
+  mode: string;
+  metadata?: {
+    mediaForensics: MediaForensicsSummary;
+  };
+};
+
 export class VideoScanner {
-  public readonly mode = 'DEMO_MODE';
+  public readonly mode = 'FORENSIC_VIDEO';
 
-  async scan(fileKey: string): Promise<RiskResult & { mode: string }> {
-    const signals: DetectionSignal[] = [
-      {
-        category: 'LIMITATION',
-        confidence: 1.0,
-        description: 'Deepfake video detection requires a dedicated ML pipeline which is not configured.',
-        scoreImpact: 0
+  async scan(fileKeyOrPath: string, declaredMime?: string): Promise<MediaContainerScanResult> {
+    const isStoredKey = await storageProvider.exists(fileKeyOrPath);
+    if (!isStoredKey && !fs.existsSync(fileKeyOrPath)) {
+      throw new Error('File not found in storage');
+    }
+
+    try {
+      const buffer = isStoredKey
+        ? await storageProvider.download(fileKeyOrPath)
+        : await fs.promises.readFile(fileKeyOrPath);
+
+      return await this.analyzeBuffer(buffer, { declaredMime, fileName: fileKeyOrPath });
+    } finally {
+      if (isStoredKey) {
+        try {
+          await storageProvider.delete(fileKeyOrPath);
+        } catch (cleanupErr: any) {
+          logger.warn(`Failed to clean up temp video ${fileKeyOrPath}: ${cleanupErr.message}`);
+        }
       }
-    ];
+    }
+  }
 
-    const risk = RiskEngine.calculateRisk(0, signals, 0.0);
-    risk.verdict = 'DEMO_RESULT_ONLY';
-    risk.level = 'UNKNOWN';
-    return { ...risk, mode: this.mode };
+  async analyzeBuffer(
+    buffer: Buffer,
+    options?: { declaredMime?: string; fileName?: string }
+  ): Promise<MediaContainerScanResult> {
+    const { signals, forensics } = await MediaForensics.analyzeMediaBuffer(buffer, 'VIDEO', options);
+    const risk = RiskEngine.calculateRisk(0, signals, 0.86, 'VIDEO');
+
+    if (risk.level === 'SAFE' && forensics.reencoderTagsDetected.length > 0) {
+      risk.recommendation =
+        'File matches its declared container, though re-encoding signatures were detected. Verify source origin if chain-of-custody matters.';
+    }
+
+    return {
+      ...risk,
+      mode: this.mode,
+      metadata: {
+        mediaForensics: forensics,
+      },
+    };
   }
 }
 
 export class VoiceScanner {
-  public readonly mode = 'DEMO_MODE';
+  public readonly mode = 'FORENSIC_AUDIO';
 
-  async scan(fileKey: string): Promise<RiskResult & { mode: string }> {
-    const signals: DetectionSignal[] = [
-      {
-        category: 'LIMITATION',
-        confidence: 1.0,
-        description: 'AI Voice Cloning detection requires a dedicated ML model which is not configured.',
-        scoreImpact: 0
+  async scan(fileKeyOrPath: string, declaredMime?: string): Promise<MediaContainerScanResult> {
+    const isStoredKey = await storageProvider.exists(fileKeyOrPath);
+    if (!isStoredKey && !fs.existsSync(fileKeyOrPath)) {
+      throw new Error('File not found in storage');
+    }
+
+    try {
+      const buffer = isStoredKey
+        ? await storageProvider.download(fileKeyOrPath)
+        : await fs.promises.readFile(fileKeyOrPath);
+
+      return await this.analyzeBuffer(buffer, { declaredMime, fileName: fileKeyOrPath });
+    } finally {
+      if (isStoredKey) {
+        try {
+          await storageProvider.delete(fileKeyOrPath);
+        } catch (cleanupErr: any) {
+          logger.warn(`Failed to clean up temp audio ${fileKeyOrPath}: ${cleanupErr.message}`);
+        }
       }
-    ];
+    }
+  }
 
-    const risk = RiskEngine.calculateRisk(0, signals, 0.0);
-    risk.verdict = 'DEMO_RESULT_ONLY';
-    risk.level = 'UNKNOWN';
-    return { ...risk, mode: this.mode };
+  async analyzeBuffer(
+    buffer: Buffer,
+    options?: { declaredMime?: string; fileName?: string }
+  ): Promise<MediaContainerScanResult> {
+    const { signals, forensics } = await MediaForensics.analyzeMediaBuffer(buffer, 'VOICE', options);
+    const risk = RiskEngine.calculateRisk(0, signals, 0.86, 'VOICE');
+
+    if (risk.level === 'SAFE' && forensics.reencoderTagsDetected.length > 0) {
+      risk.recommendation =
+        'Audio container is valid, though post-processing/re-encoding tags were detected. Confirm speaker identity out-of-band for sensitive requests.';
+    }
+
+    return {
+      ...risk,
+      mode: this.mode,
+      metadata: {
+        mediaForensics: forensics,
+      },
+    };
   }
 }
 
-export const fakeNewsScanner = new FakeNewsScanner();
 export const imageScanner = new ImageScanner();
 export const videoScanner = new VideoScanner();
 export const voiceScanner = new VoiceScanner();

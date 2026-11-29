@@ -34,6 +34,37 @@ export interface IncidentPlaybook {
   steps: string[];
 }
 
+export interface FactCheckSource {
+  source: string;
+  title: string;
+  snippet: string;
+  url: string;
+  rating?: string;
+  publisher?: string;
+}
+
+export interface FactCheckMetadata {
+  truthStatus: 'TRUE' | 'FALSE' | 'MISLEADING' | 'UNVERIFIED';
+  explanation: string;
+  sources: FactCheckSource[];
+}
+
+export interface MediaForensicsMetadata {
+  detectedFormat: string;
+  mimeMatched: boolean;
+  declaredMime?: string;
+  encoderTags: string[];
+  aiTagsDetected: string[];
+  reencoderTagsDetected: string[];
+  fileSizeBytes: number;
+  sha256: string;
+  aiInference?: {
+    provider: string;
+    syntheticProbability: number;
+    label: string;
+  };
+}
+
 export interface ScanResult {
   riskScore: number;
   riskLevel: RiskLevel;

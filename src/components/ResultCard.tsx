@@ -16,11 +16,14 @@ import {
   Cpu,
   Download,
   Globe,
-  ListChecks
+  ListChecks,
+  ExternalLink,
+  BookOpen,
+  FileAudio
 } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
-import { IncidentPlaybook } from '../types';
+import { IncidentPlaybook, FactCheckMetadata, MediaForensicsMetadata } from '../types';
 
 export interface ResultCardProps {
   result: any;
@@ -41,8 +44,10 @@ export default function ResultCard({ result, metadata, scanId, target, scanType,
   const exif = forensicMeta?.exif;
   const qrPayload = forensicMeta?.qrPayload;
   const domainIntel = forensicMeta?.domainIntel;
+  const mediaForensics: MediaForensicsMetadata | undefined = forensicMeta?.mediaForensics;
+  const factCheck: FactCheckMetadata | undefined = forensicMeta?.factCheck;
   const playbook: IncidentPlaybook | undefined = result.playbook;
-  const hasForensicData = Boolean(exif || qrPayload || domainIntel);
+  const hasForensicData = Boolean(exif || qrPayload || domainIntel || mediaForensics);
 
   const score = typeof result.score === 'number' ? result.score : (result.riskScore || 0);
   const rawVerdict = (result.level || result.verdict || 'UNKNOWN').toUpperCase();
@@ -78,7 +83,13 @@ export default function ResultCard({ result, metadata, scanId, target, scanType,
       ? 'HEURISTIC'
       : scanType === 'IMAGE'
         ? 'FORENSIC_QR'
-        : 'DEMO_MODE');
+        : scanType === 'VIDEO'
+          ? 'FORENSIC_VIDEO'
+          : scanType === 'VOICE'
+            ? 'FORENSIC_AUDIO'
+            : scanType === 'FAKE_NEWS'
+              ? 'LIVE_WEB_FACT_CHECK'
+              : 'FORENSIC_ENGINE');
 
   // Indicators / Signals
   const indicators = result.indicators || result.factors || [];
@@ -112,6 +123,18 @@ export default function ResultCard({ result, metadata, scanId, target, scanType,
       playbook && rawVerdict !== 'SAFE' && rawVerdict !== 'LOW'
         ? `\nIncident Playbook (${playbook.title} - ${playbook.urgency}):\n${playbook.steps.map((s, idx) => ` ${idx + 1}. ${s}`).join('\n')}`
         : '';
+    const mediaSummary = mediaForensics
+      ? `\nMedia Container Forensics: Format=${mediaForensics.detectedFormat} | MIME Matched=${mediaForensics.mimeMatched ? 'YES' : 'NO (SPOOFED)'} | SHA-256=${mediaForensics.sha256}${
+          mediaForensics.encoderTags?.length ? ` | Tags=${mediaForensics.encoderTags.join(', ')}` : ''
+        }`
+      : '';
+    const factCheckSummary = factCheck
+      ? `\nFact-Check (${factCheck.truthStatus}): ${factCheck.explanation}${
+          factCheck.sources?.length
+            ? `\nVerified Sources:\n${factCheck.sources.map((s) => ` - [${s.source}] ${s.title}: ${s.url}`).join('\n')}`
+            : ''
+        }`
+      : '';
 
     const reportSummary = `ClarifyX 2.0 Security Report
 Target: ${target || 'N/A'}
@@ -119,7 +142,7 @@ Scan Type: ${scanType || 'N/A'}
 Verdict: ${verdictLabel}
 Risk Score: ${score}/100
 Confidence: ${confidence !== null ? confidence + '%' : 'N/A'}
-Mode: ${mode}${domainSummary}${qrSummary}${exifSummary}
+Mode: ${mode}${domainSummary}${qrSummary}${exifSummary}${mediaSummary}${factCheckSummary}
 Signals:
 ${indicators.map((ind: any) => ` - [${typeof ind === 'object' ? ind.category || 'SIGNAL' : 'SIGNAL'}] ${typeof ind === 'string' ? ind : ind.description}`).join('\n')}${playbookSummary}
 Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
@@ -190,6 +213,22 @@ Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
     writeWrappedLines(`Target: ${target || 'N/A'}`, 10);
     writeWrappedLines(`Summary: ${result.verdict || result.recommendation || verdictLabel}`, 10);
 
+    // Fact-Check Explanation & Verified Sources
+    if (factCheck) {
+      writeSectionTitle(`Fact-Check Verification (${factCheck.truthStatus})`);
+      writeWrappedLines(factCheck.explanation, 10, false, [15, 23, 42]);
+      y += 4;
+      if (factCheck.sources && factCheck.sources.length > 0) {
+        writeWrappedLines('Verified Web Sources:', 10, true);
+        factCheck.sources.forEach((src) => {
+          writeWrappedLines(`[${src.source}${src.rating ? ` - ${src.rating}` : ''}] ${src.title}`, 9, true);
+          writeWrappedLines(src.snippet, 9);
+          writeWrappedLines(src.url, 8, false, [3, 105, 161]);
+          y += 2;
+        });
+      }
+    }
+
     // Detection Signals
     if (indicators.length > 0) {
       writeSectionTitle('Detection Signals & Heuristic Indicators');
@@ -243,6 +282,27 @@ Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
             exif.hasGps && exif.gps ? `GPS Coordinates: ${exif.gps.latitude.toFixed(4)}, ${exif.gps.longitude.toFixed(4)} (PRIVACY RISK)` : null,
           ].filter(Boolean);
           writeWrappedLines(`EXIF / XMP Metadata: ${parts.join(' | ') || 'Present'}`, 10);
+        }
+      }
+
+      if (mediaForensics) {
+        writeWrappedLines(
+          `Detected Container: ${mediaForensics.detectedFormat} | MIME Integrity: ${
+            mediaForensics.mimeMatched ? 'Verified Match' : 'MISMATCH / SPOOFED'
+          } | Size: ${mediaForensics.fileSizeBytes} bytes`,
+          10
+        );
+        writeWrappedLines(`SHA-256: ${mediaForensics.sha256}`, 9);
+        if (mediaForensics.encoderTags?.length > 0) {
+          writeWrappedLines(`Encoder / Generator Tags: ${mediaForensics.encoderTags.join(', ')}`, 10);
+        }
+        if (mediaForensics.aiInference) {
+          writeWrappedLines(
+            `AI Inference (${mediaForensics.aiInference.provider}): ${mediaForensics.aiInference.label} (${Math.round(
+              mediaForensics.aiInference.syntheticProbability * 100
+            )}%)`,
+            10
+          );
         }
       }
     }
@@ -308,6 +368,106 @@ Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
       <div className="cx-threat-meter">
         <div className="cx-threat-fill" style={{ width: `${Math.max(score, 5)}%` }} />
       </div>
+
+      {/* Fact-Check Explanation & Verified Web Sources */}
+      {factCheck && (
+        <div
+          style={{
+            marginBottom: '20px',
+            padding: '16px',
+            borderRadius: '10px',
+            background: '#060910',
+            border: `1px solid ${
+              factCheck.truthStatus === 'FALSE'
+                ? 'var(--risk-high-border)'
+                : factCheck.truthStatus === 'TRUE'
+                  ? 'var(--risk-low-border)'
+                  : 'var(--risk-suspicious-border)'
+            }`,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fff', fontSize: '13px', fontWeight: 700 }}>
+              <BookOpen size={16} color="var(--cyan-accent)" />
+              <span>Fact-Check Explanation (&ldquo;Why&rdquo;)</span>
+            </div>
+            <Badge
+              variant={
+                factCheck.truthStatus === 'FALSE'
+                  ? 'danger'
+                  : factCheck.truthStatus === 'TRUE'
+                    ? 'success'
+                    : 'warning'
+              }
+            >
+              {factCheck.truthStatus === 'FALSE'
+                ? 'FALSE / FAKE'
+                : factCheck.truthStatus === 'TRUE'
+                  ? 'VERIFIED TRUE'
+                  : factCheck.truthStatus === 'MISLEADING'
+                    ? 'MISLEADING'
+                    : 'UNVERIFIED'}
+            </Badge>
+          </div>
+
+          <p style={{ margin: 0, color: 'var(--text-main)', fontSize: '13px', lineHeight: 1.55 }}>
+            {factCheck.explanation}
+          </p>
+
+          {factCheck.sources && factCheck.sources.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '10px', borderTop: '1px solid var(--panel-border)' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-muted)' }}>
+                Verified Web Sources ({factCheck.sources.length})
+              </div>
+              {factCheck.sources.map((src, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    padding: '10px 12px',
+                    background: '#0D1422',
+                    borderRadius: '8px',
+                    border: '1px solid var(--panel-border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span className="cx-signal-category">{src.source}</span>
+                      {src.rating && <Badge variant="warning">{src.rating}</Badge>}
+                      <strong style={{ color: '#fff', fontSize: '12px' }}>{src.title}</strong>
+                    </div>
+                    <a
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        color: 'var(--cyan-accent)',
+                        fontSize: '11px',
+                        fontFamily: 'var(--font-mono)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <span>Source</span>
+                      <ExternalLink size={11} />
+                    </a>
+                  </div>
+                  <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '11.5px', lineHeight: 1.45 }}>
+                    {src.snippet}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Signals / Findings */}
       {indicators.length > 0 && (
@@ -384,6 +544,18 @@ Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
                 <Badge variant="warning">
                   <Cpu size={11} />
                   <span>{exif.detectedSoftwareType === 'AI_GENERATOR' ? 'AI TAG' : 'EDITED'}</span>
+                </Badge>
+              )}
+              {mediaForensics && (
+                <Badge variant={!mediaForensics.mimeMatched ? 'danger' : mediaForensics.aiTagsDetected?.length ? 'warning' : 'cyan'}>
+                  <FileAudio size={11} />
+                  <span>
+                    {!mediaForensics.mimeMatched
+                      ? 'MIME SPOOF'
+                      : mediaForensics.aiTagsDetected?.length
+                        ? 'AI TAG'
+                        : 'CONTAINER OK'}
+                  </span>
                 </Badge>
               )}
             </span>
@@ -509,6 +681,50 @@ Recommendation: ${result.recommendation || 'Stay vigilant.'}`;
                       <span>
                         <strong>GPS Privacy Alert:</strong> Coordinates embedded ({exif.gps.latitude.toFixed(4)}, {exif.gps.longitude.toFixed(4)}). Strip EXIF data before sharing publicly.
                       </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Binary Container & Media Forensics (Video / Audio) */}
+              {mediaForensics && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--cyan-accent)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', fontSize: '11px' }}>
+                    <FileAudio size={13} />
+                    <span>Binary Container &amp; Encoder Forensics</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', fontFamily: 'var(--font-mono)' }}>
+                    <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                      <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>DETECTED FORMAT</span>
+                      <span style={{ color: '#fff' }}>{mediaForensics.detectedFormat}</span>
+                    </div>
+                    <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                      <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>MIME INTEGRITY</span>
+                      <span style={{ color: mediaForensics.mimeMatched ? '#10B981' : '#EF4444', fontWeight: 700 }}>
+                        {mediaForensics.mimeMatched ? 'VERIFIED MATCH' : 'MISMATCH / SPOOFED'}
+                      </span>
+                    </div>
+                    <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                      <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>ENCODER / GENERATOR TAGS</span>
+                      <span style={{ color: mediaForensics.aiTagsDetected?.length ? '#F59E0B' : '#fff' }}>
+                        {mediaForensics.encoderTags?.length ? mediaForensics.encoderTags.join(', ') : 'None detected'}
+                      </span>
+                    </div>
+                    <div style={{ padding: '8px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)' }}>
+                      <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>PAYLOAD SIZE</span>
+                      <span style={{ color: '#fff' }}>{(mediaForensics.fileSizeBytes / 1024).toFixed(1)} KB</span>
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '8px 10px', background: '#0D1422', borderRadius: '6px', border: '1px solid var(--panel-border)', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
+                    <span style={{ color: 'var(--text-dim)', display: 'block', fontSize: '10px' }}>SHA-256 DIGEST</span>
+                    <span style={{ color: 'var(--cyan-accent)', wordBreak: 'break-all' }}>{mediaForensics.sha256}</span>
+                  </div>
+
+                  {mediaForensics.aiInference && (
+                    <div style={{ padding: '8px 10px', borderRadius: '6px', background: 'var(--risk-suspicious-bg)', border: '1px solid var(--risk-suspicious-border)', color: '#F59E0B', fontSize: '11px' }}>
+                      <strong>{mediaForensics.aiInference.provider}:</strong> Classified as <code>{mediaForensics.aiInference.label}</code> ({Math.round(mediaForensics.aiInference.syntheticProbability * 100)}% probability).
                     </div>
                   )}
                 </div>

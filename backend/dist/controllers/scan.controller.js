@@ -129,7 +129,7 @@ const createSyncScan = async (req, res, next) => {
             scanResult = await messageScanner.scan(input);
         }
         else {
-            const { fakeNewsScanner } = await Promise.resolve().then(() => __importStar(require('../services/scanning/MediaScanners')));
+            const { fakeNewsScanner } = await Promise.resolve().then(() => __importStar(require('../services/scanning/FakeNewsScanner')));
             scanResult = await fakeNewsScanner.scan(input);
         }
         const fallbackOutput = buildStatelessScanOutput(userId, scanType, scanResult, { target: input });
@@ -199,7 +199,7 @@ const createMediaScan = async (req, res, next) => {
                     status: 'PENDING',
                 });
                 // Execute scan directly to ensure completion before serverless function terminates
-                await ScanOrchestrator_1.scanOrchestrator.executeMediaScan(scan.id, scanType, req.file.filename);
+                await ScanOrchestrator_1.scanOrchestrator.executeMediaScan(scan.id, scanType, req.file.filename, req.file.mimetype);
                 const updatedScan = await models_1.Scan.findByPk(scan.id, { include: [models_1.Result] });
                 const jsonOutput = updatedScan ? updatedScan.toJSON() : scan.toJSON();
                 if (jsonOutput.Result && !jsonOutput.result) {
@@ -220,9 +220,9 @@ const createMediaScan = async (req, res, next) => {
         if (scanType === 'IMAGE')
             scanResult = await imageScanner.scan(req.file.filename);
         else if (scanType === 'VIDEO')
-            scanResult = await videoScanner.scan(req.file.filename);
+            scanResult = await videoScanner.scan(req.file.filename, req.file.mimetype);
         else
-            scanResult = await voiceScanner.scan(req.file.filename);
+            scanResult = await voiceScanner.scan(req.file.filename, req.file.mimetype);
         const fallbackScanOutput = buildStatelessScanOutput(userId, scanType, scanResult, {
             fileKey: req.file.originalname || req.file.filename,
         });

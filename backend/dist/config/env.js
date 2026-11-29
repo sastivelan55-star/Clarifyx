@@ -18,6 +18,8 @@ const envSchema = zod_1.z.object({
     SESSION_SECRET: zod_1.z.string().default('dev_secret_key_clarifyx_soc_2026'),
     GOOGLE_KEY: zod_1.z.string().optional(),
     GOOGLE_SAFE_BROWSING_KEY: zod_1.z.string().optional(),
+    GOOGLE_FACT_CHECK_KEY: zod_1.z.string().optional(),
+    HUGGINGFACE_API_KEY: zod_1.z.string().optional(),
 });
 const _env = envSchema.safeParse(process.env);
 if (!_env.success) {

@@ -15,6 +15,7 @@ const auth_routes_1 = __importDefault(require("./routes/auth.routes"));
 const logger_1 = require("./config/logger");
 const security_1 = require("./middleware/security");
 const rateLimit_1 = require("./middleware/rateLimit");
+const requestId_1 = require("./middleware/requestId");
 const database_1 = require("./config/database");
 require("./models");
 // Database sync helper (never throws or blocks serverless cold starts)
@@ -52,6 +53,7 @@ exports.ensureDatabase = ensureDatabase;
 void (0, exports.ensureDatabase)();
 const app = (0, express_1.default)();
 app.set('trust proxy', 1);
+app.use(requestId_1.requestIdMiddleware);
 // Middleware to ensure DB initialization check completes before route execution
 app.use(async (req, res, next) => {
     if (!dbInitAttempted) {
@@ -80,11 +82,7 @@ app.use((0, cors_1.default)({
     },
     credentials: true
 }));
-// Request logging middleware
-app.use((req, res, next) => {
-    logger_1.logger.info(`Incoming Request: ${req.method} ${req.url}`);
-    next();
-});
+// Request tracing handled by requestIdMiddleware above
 // Routes (support /api/v1, /api, /v1, and clean paths for various Vercel rewrite patterns)
 app.use('/api/v1/health', health_routes_1.default);
 app.use('/api/v1/auth', auth_routes_1.default);
